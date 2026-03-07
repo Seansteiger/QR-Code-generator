@@ -1,0 +1,71 @@
+﻿
+> qr-app@0.1.0 build
+> next build
+
+node.exe : ΓÜá Warning: Next.js inferred your workspace root, but it may not be correct.
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Users\MELVILLE\AppData\Roami ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (ΓÜá Warning: Ne...not be correct.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+ We detected multiple lockfiles and selected the directory of C:\Users\MELVILLE\package-lock.json as the root 
+directory.
+ To silence this warning, set `turbopack.root` in your Next.js config, or consider removing one of the lockfiles if 
+it's not needed.
+   See https://nextjs.org/docs/app/api-reference/config/next-config-js/turbopack#root-directory for more information.
+ Detected additional lockfiles: 
+   * C:\Users\MELVILLE\Desktop\QR Code gen\package-lock.json
+
+Γû▓ Next.js 16.1.6 (Turbopack)
+
+  Creating an optimized production build ...
+Error: Cannot apply unknown utility class `shadow-[0_0_20px_rgba(59,`
+    [2m[at onInvalidCandidate (C:\Users\MELVILLE\Desktop\QR Code 
+gen\node_modules\tailwindcss\dist\lib.js:21:1511)][0m
+    [2m[at Ee (C:\Users\MELVILLE\Desktop\QR Code gen\node_modules\tailwindcss\dist\lib.js:16:36740)][0m
+    [2m[at C:\Users\MELVILLE\Desktop\QR Code gen\node_modules\tailwindcss\dist\lib.js:21:355][0m
+    [2m[at Pr (C:\Users\MELVILLE\Desktop\QR Code gen\node_modules\tailwindcss\dist\lib.js:3:1733)][0m
+    [2m[at _ (C:\Users\MELVILLE\Desktop\QR Code gen\node_modules\tailwindcss\dist\lib.js:3:1377)][0m
+    [2m[at Te (C:\Users\MELVILLE\Desktop\QR Code gen\node_modules\tailwindcss\dist\lib.js:21:172)][0m
+    [2m[at pn (C:\Users\MELVILLE\Desktop\QR Code gen\node_modules\tailwindcss\dist\lib.js:38:294)][0m
+    [2m[at async dn (C:\Users\MELVILLE\Desktop\QR Code gen\node_modules\tailwindcss\dist\lib.js:38:631)][0m
+    [2m[at async Xr (C:\Users\MELVILLE\Desktop\QR Code gen\node_modules\@tailwindcss\node\dist\index.js:10:3417)][0m
+    [2m[at async N (C:\Users\MELVILLE\Desktop\QR Code 
+gen\node_modules\@tailwindcss\postcss\dist\index.js:10:3979)][0m
+
+[2m[128.22ms][22m [@tailwindcss/postcss] src\app\globals.css
+[2m[  0.17ms][22m  [2m Γå│ [22mQuick bail check
+[2m[127.56ms][22m  [2m Γå│ [22mSetup compiler
+[2m[  0.82ms][22m    [2m Γå│ [22mPostCSS AST -> Tailwind CSS AST
+[2m[126.69ms][22m    [2m Γå│ [22mCreate compiler
+
+
+> Build error occurred
+Error: Turbopack build failed with 1 errors:
+./Desktop/QR Code gen/src/app/globals.css
+Error evaluating Node.js code
+CssSyntaxError: tailwindcss: C:\Users\MELVILLE\Desktop\QR Code gen\src\app\globals.css:1:1: Cannot apply unknown 
+utility class `shadow-[0_0_20px_rgba(59,`
+    at Input.error (Desktop/QR Code gen/node_modules/postcss/lib/input.js:135:16) [C:\Users\MELVILLE\Desktop\QR Code 
+gen\.next\build\chunks\f85c1_17a0a001._.js:4651:22]
+    at Root.error (Desktop/QR Code gen/node_modules/postcss/lib/node.js:146:32) [C:\Users\MELVILLE\Desktop\QR Code 
+gen\.next\build\chunks\f85c1_17a0a001._.js:928:38]
+    [at Object.Once (C:\Users\MELVILLE\Desktop\QR Code gen\node_modules\@tailwindcss\postcss\dist\index.js:10:6913)]
+    at async LazyResult.runAsync (Desktop/QR Code gen/node_modules/postcss/lib/lazy-result.js:293:11) 
+[C:\Users\MELVILLE\Desktop\QR Code gen\.next\build\chunks\f85c1_17a0a001._.js:6214:21]
+    at async transform (turbopack:///[turbopack-node]/transforms/postcss.ts:70:34) [C:\Users\MELVILLE\Desktop\QR Code 
+gen\.next\build\chunks\[root-of-the-server]__48d9506f._.js:146:36]
+    at async run (turbopack:///[turbopack-node]/ipc/evaluate.ts:92:23) [C:\Users\MELVILLE\Desktop\QR Code 
+gen\.next\build\chunks\[root-of-the-server]__72e00b8d._.js:443:31]
+
+Import trace:
+  Client Component Browser:
+    ./Desktop/QR Code gen/src/app/globals.css [Client Component Browser]
+    ./Desktop/QR Code gen/src/app/layout.tsx [Server Component]
+
+
+    at async transform (turbopack:///[turbopack-node]/transforms/postcss.ts:70:34) [C:\Users\MELVILLE\Desktop\QR Code 
+gen\.next\build\chunks\[root-of-the-server]__48d9506f._.js:146:36])
+    at async run (turbopack:///[turbopack-node]/ipc/evaluate.ts:92:23) [C:\Users\MELVILLE\Desktop\QR Code 
+gen\.next\build\chunks\[root-of-the-server]__72e00b8d._.js:443:31])

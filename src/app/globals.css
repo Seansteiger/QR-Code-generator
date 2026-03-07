@@ -1,0 +1,68 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand-50: #eff6ff;
+  --color-brand-100: #dbeafe;
+  --color-brand-500: #3b82f6;
+  --color-brand-600: #2563eb;
+  --color-brand-900: #1e3a8a;
+}
+
+@utility glass {
+  @apply bg-white/10 backdrop-blur-xl border border-white/20 shadow-xl;
+}
+
+@utility glass-card {
+  @apply bg-zinc-900/50 backdrop-blur-lg border border-white/10 shadow-2xl rounded-2xl;
+}
+
+@utility glass-input {
+  @apply bg-black/40 backdrop-blur-md border border-white/10 text-white placeholder-white/50 focus:ring-2 focus:ring-brand-500 focus:outline-none transition-all rounded-xl px-4 py-3 w-full;
+}
+
+@utility glass-button {
+  @apply bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/20 text-white font-medium transition-all shadow-lg drop-shadow-md hover:shadow-xl active:scale-95 rounded-xl px-4 py-3;
+}
+
+@utility glass-button-primary {
+  @apply bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold transition-all active:scale-95 rounded-xl px-4 py-3 border border-blue-400/30;
+  box-shadow: 0 0 20px rgba(59, 130, 246, 0.3);
+
+  &:hover {
+    box-shadow: 0 0 25px rgba(59, 130, 246, 0.5);
+  }
+}
+
+body {
+  @apply bg-slate-950 text-slate-100 min-h-screen relative overflow-x-hidden;
+  background-image:
+    radial-gradient(circle at 15% 50%, rgba(79, 70, 229, 0.15), transparent 25%),
+    radial-gradient(circle at 85% 30%, rgba(59, 130, 246, 0.15), transparent 25%);
+}
+
+/* Background animated glow */
+body::before {
+  content: "";
+  position: absolute;
+  top: -10rem;
+  left: -10rem;
+  width: 50vw;
+  height: 50vw;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(99, 102, 241, 0.1) 0%, transparent 60%);
+  filter: blur(80px);
+  z-index: -1;
+  animation: pulse 10s ease-in-out infinite alternate;
+}
+
+@keyframes pulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.5;
+  }
+
+  100% {
+    transform: scale(1.2);
+    opacity: 0.8;
+  }
+}
