@@ -1,47 +1,42 @@
 import { NextResponse } from 'next/server';
 import { addUrl, URLEntry } from '@/lib/db';
+import { isSafeHttpUrl } from '@/lib/url';
 import { nanoid } from 'nanoid';
 import bcrypt from 'bcryptjs';
-
-// Validate basic URL
-const isValidUrl = (urlString: string) => {
-    try {
-        new URL(urlString);
-        return true;
-    } catch (e) {
-        return false;
-    }
-};
 
 export async function POST(req: Request) {
     try {
         const body = await req.json();
         const { url, customSlug, password } = body;
 
-        if (!url || !isValidUrl(url)) {
-            return NextResponse.json({ error: 'Invalid URL provided' }, { status: 400 });
+        if (!isSafeHttpUrl(url)) {
+            return NextResponse.json(
+                { error: 'Invalid URL provided. Only http and https links are supported.' },
+                { status: 400 }
+            );
         }
 
-        let slug = customSlug;
+        const normalizedUrl = url.trim();
+        let slug = typeof customSlug === 'string' ? customSlug.trim() : '';
 
         // Auto-generate if not provided
         if (!slug) {
-            slug = nanoid(6); // 6 char random hash
-        } else {
-            // Validate custom slug
-            if (!/^[a-zA-Z0-9_-]+$/.test(slug)) {
-                return NextResponse.json({ error: 'Custom slug contains invalid characters' }, { status: 400 });
-            }
+            slug = nanoid(6);
+        } else if (!/^[a-zA-Z0-9_-]+$/.test(slug)) {
+            return NextResponse.json(
+                { error: 'Custom alias can only contain letters, numbers, hyphens, and underscores.' },
+                { status: 400 }
+            );
         }
 
-        let passwordHash = undefined;
-        if (password && password.trim().length > 0) {
+        let passwordHash: string | undefined;
+        if (typeof password === 'string' && password.trim().length > 0) {
             const salt = await bcrypt.genSalt(10);
             passwordHash = await bcrypt.hash(password, salt);
         }
 
         const entry: URLEntry = {
-            originalUrl: url,
+            originalUrl: normalizedUrl,
             slug,
             createdAt: new Date().toISOString(),
             clicks: 0,

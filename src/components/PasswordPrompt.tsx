@@ -1,17 +1,19 @@
 'use client';
 
 import { useState } from 'react';
-import { Lock, ArrowRight, AlertCircle } from 'lucide-react';
+import { Lock, ArrowRight } from 'lucide-react';
+import { CardSpotlight, ShimmerButton, ToastBanner } from '@/components/ui/InsporaPrimitives';
+import { isSafeHttpUrl } from '@/lib/url';
 
 export default function PasswordPrompt({ slug }: { slug: string }) {
     const [password, setPassword] = useState('');
-    const [error, setError] = useState('');
+    const [error, setError] = useState<string | null>(null);
     const [isLoading, setIsLoading] = useState(false);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         setIsLoading(true);
-        setError('');
+        setError(null);
 
         try {
             const res = await fetch('/api/verify-password', {
@@ -25,61 +27,72 @@ export default function PasswordPrompt({ slug }: { slug: string }) {
             const data = await res.json();
 
             if (!res.ok) {
-                throw new Error(data.error || 'Failed to verify');
+                throw new Error(data.error || 'Could not verify password');
             }
 
-            // Redirect client side
+            if (!isSafeHttpUrl(data.url)) {
+                throw new Error('Blocked unsafe destination URL');
+            }
+
             window.location.href = data.url;
-        } catch (err: any) {
-            setError(err.message);
+        } catch (err: unknown) {
+            const message = err instanceof Error ? err.message : 'Something went wrong';
+            setError(message);
             setIsLoading(false);
         }
     };
 
     return (
-        <div className="min-h-screen flex items-center justify-center p-4">
-            <div className="glass-card max-w-md w-full p-8 animate-in zoom-in-95 duration-500">
-                <div className="flex flex-col items-center mb-6">
-                    <div className="w-16 h-16 rounded-full bg-blue-500/20 flex items-center justify-center text-blue-400 mb-4 shadow-[inset_0_0_20px_rgba(59,130,246,0.3)]">
-                        <Lock className="w-8 h-8" />
+        <main className="min-h-screen flex items-center justify-center p-4 bg-[var(--surface-canvas)] text-[var(--text-primary)]">
+            <CardSpotlight className="w-full max-w-md p-7 sm:p-8 animate-[auth-shell-in_200ms_cubic-bezier(0.2,0.8,0.2,1)]">
+                <div className="mb-6">
+                    <div className="inline-flex items-center gap-2 text-[#18181b] dark:text-[#fafafa]">
+                        <Lock className="size-4 text-[#71717a] dark:text-[#a1a1aa]" />
+                        <h1 className="text-xl font-semibold">
+                            Protected link
+                        </h1>
                     </div>
-                    <h1 className="text-2xl font-bold text-center">Protected Link</h1>
-                    <p className="text-slate-400 text-sm text-center mt-2">
-                        This link requires a password to access the destination.
+                    <p className="mt-1.5 text-sm text-[#71717a] dark:text-[#a1a1aa]">
+                        Enter the password to open this link.
                     </p>
                 </div>
 
                 <form onSubmit={handleSubmit} className="space-y-4">
                     <div>
-                        <div className="relative">
-                            <input
-                                type="password"
-                                required
-                                value={password}
-                                onChange={(e) => setPassword(e.target.value)}
-                                placeholder="Enter password"
-                                className="glass-input text-center py-4 text-lg tracking-widest"
-                            />
-                        </div>
+                        <label
+                            htmlFor="link-password"
+                            className="block text-xs font-medium text-[#71717a] dark:text-[#a1a1aa] mb-1.5"
+                        >
+                            Password
+                        </label>
+                        <input
+                            id="link-password"
+                            type="password"
+                            required
+                            autoFocus
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            placeholder="Enter password"
+                            className="w-full rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white dark:bg-[#09090b] px-3.5 py-2.5 text-sm text-[#18181b] dark:text-[#fafafa] placeholder:text-[#a1a1aa] dark:placeholder:text-[#71717a] focus:outline-none focus:ring-2 focus:ring-black/15 dark:focus:ring-white/20 transition-[box-shadow,border-color] duration-150"
+                        />
                     </div>
 
-                    {error && (
-                        <div className="p-3 bg-red-500/10 border border-red-500/50 rounded-lg flex items-center justify-center gap-2 text-red-400 text-sm">
-                            <AlertCircle className="w-4 h-4 shrink-0" />
-                            <span>{error}</span>
-                        </div>
-                    )}
+                    <ToastBanner
+                        message={error}
+                        tone="error"
+                        onDismiss={() => setError(null)}
+                    />
 
-                    <button
+                    <ShimmerButton
                         type="submit"
                         disabled={isLoading || !password}
-                        className="glass-button-primary w-full flex justify-center items-center gap-2 py-4 text-lg"
+                        className="w-full py-2.5"
                     >
-                        {isLoading ? 'Verifying...' : 'Unlock Link'}
-                        {!isLoading && <ArrowRight className="w-5 h-5" />}
-                    </button>
+                        <span>{isLoading ? 'Checking...' : 'Open link'}</span>
+                        {!isLoading && <ArrowRight className="size-4 translate-x-[1px]" />}
+                    </ShimmerButton>
                 </form>
-            </div>
-        </div>
+            </CardSpotlight>
+        </main>
     );
 }

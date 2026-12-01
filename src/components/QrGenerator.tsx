@@ -1,1235 +1,1649 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
-import QRCodeStyling, { DotType, CornerSquareType, CornerDotType } from 'qr-code-styling';
-import { 
-    Download, Upload, Trash2, Lock, Check, ChevronDown, ChevronUp,
-    Link as LinkIcon, Wifi, User, FileText, AlertTriangle, Activity, 
-    Smartphone, Monitor, RefreshCw, BarChart2, CheckCircle2, Copy, Sparkles
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import QRCodeStyling, {
+  CornerDotType,
+  CornerSquareType,
+  DotType,
+  ErrorCorrectionLevel,
+  Options,
+} from 'qr-code-styling';
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  Download,
+  FileText,
+  Frame,
+  Image as ImageIcon,
+  Link2,
+  Lock,
+  Palette,
+  Trash2,
+  Unlock,
+  Upload,
+  User,
+  Wifi,
 } from 'lucide-react';
-import { toPng, toJpeg } from 'html-to-image';
+import { toJpeg, toPng } from 'html-to-image';
+import {
+  CardSpotlight,
+  SegmentedControl,
+  ShimmerButton,
+  ToastBanner,
+} from '@/components/ui/InsporaPrimitives';
 
-// ---- FRAME STYLES ----
-const FRAMES = [
-    { id: 'none', label: 'None', icon: <div className="w-8 h-8 rounded border-2 border-slate-400 flex items-center justify-center relative"><div className="w-10 h-0.5 bg-slate-400 rotate-45 absolute"></div></div> },
+type ContentType = 'url' | 'wifi' | 'vcard' | 'text';
+type CustomizeTab = 'content' | 'style' | 'frame' | 'logo';
+type ExportResolution = '512' | '1024' | '2048';
+type ToastTone = 'neutral' | 'success' | 'error';
 
-    // Bottom Borders
-    { id: 'bottom-solid', label: 'Solid Bottom', icon: <div className="w-8 h-8 border-2 border-slate-300 flex flex-col items-center justify-end"><div className="w-full h-2 bg-slate-300"></div></div> },
-    { id: 'bottom-tooltip', label: 'Tooltip Bottom', icon: <div className="w-8 h-8 border-2 border-slate-300 flex flex-col items-center justify-end relative"><div className="w-full h-2 bg-slate-300"></div><div className="absolute -bottom-1 w-2 h-2 bg-slate-300 rotate-45"></div></div> },
+interface ToastState {
+  message: string;
+  tone: ToastTone;
+}
 
-    // Top Borders
-    { id: 'top-solid', label: 'Solid Top', icon: <div className="w-8 h-8 border-2 border-slate-300 flex flex-col items-center justify-start"><div className="w-full h-2 bg-slate-300"></div></div> },
-    { id: 'top-tooltip', label: 'Tooltip Top', icon: <div className="w-8 h-8 border-2 border-slate-300 flex flex-col items-center justify-start relative"><div className="w-full h-2 bg-slate-300"></div><div className="absolute -top-1 w-2 h-2 bg-slate-300 rotate-45"></div></div> },
+interface ColorPreset {
+  id: string;
+  label: string;
+  fg: string;
+  bg: string;
+}
 
-    // Wrappers
-    { id: 'polaroid', label: 'Polaroid', icon: <div className="w-8 h-10 border-2 border-slate-300 bg-white flex flex-col items-center p-1"><div className="w-full h-5 bg-slate-300 mb-1"></div></div> },
-    { id: 'phone', label: 'Phone Mockup', icon: <div className="w-6 h-10 border-2 border-slate-300 rounded-lg flex flex-col items-center pt-1"><div className="w-2 h-[2px] bg-slate-300 rounded-full mb-1"></div><div className="w-4 h-4 bg-slate-300"></div></div> },
-    { id: 'badge', label: 'Circle Badge', icon: <div className="w-8 h-8 border-2 border-slate-300 rounded-full flex flex-col items-center justify-center"><div className="w-4 h-4 bg-slate-300 mb-0.5"></div></div> },
-
-    // Specialty
-    { id: 'ticket', label: 'Ticket Event', icon: <div className="w-8 h-10 border border-slate-300 border-dashed rounded-md flex flex-col items-center p-1"><div className="w-full h-4 bg-slate-300 mb-1"></div></div> },
-    { id: 'monitor', label: 'PC Monitor', icon: <div className="w-10 h-8 border-2 border-slate-300 rounded flex flex-col items-center justify-center relative"><div className="w-6 h-4 bg-slate-300"></div><div className="w-2 h-1 bg-slate-300 absolute -bottom-1"></div></div> },
-    { id: 'clipboard', label: 'Clipboard', icon: <div className="w-8 h-10 border-2 border-slate-300 rounded flex flex-col items-center pt-1 relative"><div className="w-4 h-1 bg-slate-300 absolute -top-1 rounded"></div><div className="w-5 h-5 bg-slate-300 mt-1"></div></div> },
+const COLOR_PRESETS: ColorPreset[] = [
+  { id: 'classic', label: 'Classic Black', fg: '#18181b', bg: '#ffffff' },
+  { id: 'slate', label: 'Slate Ink', fg: '#334155', bg: '#f8fafc' },
+  { id: 'forest', label: 'Forest', fg: '#14532d', bg: '#f0fdf4' },
+  { id: 'navy', label: 'Deep Navy', fg: '#1e3a8a', bg: '#eff6ff' },
+  { id: 'terracotta', label: 'Terracotta', fg: '#9a3412', bg: '#fff7ed' },
+  { id: 'inverted', label: 'Inverted Dark', fg: '#fafafa', bg: '#18181b' },
 ];
 
-export default function QrGenerator() {
-    // Content Type state
-    const [contentType, setContentType] = useState<'url' | 'wifi' | 'vcard' | 'text'>('url');
-
-    // Content specific states
-    const [urlInput, setUrlInput] = useState('https://jozistudenthub.co.za/');
-    const [wifiSsid, setWifiSsid] = useState('');
-    const [wifiPassword, setWifiPassword] = useState('');
-    const [wifiEncryption, setWifiEncryption] = useState<'WPA' | 'WEP' | 'nopass'>('WPA');
-    const [vcardFirst, setVcardFirst] = useState('');
-    const [vcardLast, setVcardLast] = useState('');
-    const [vcardMobile, setVcardMobile] = useState('');
-    const [vcardEmail, setVcardEmail] = useState('');
-    const [vcardOrg, setVcardOrg] = useState('');
-    const [vcardWeb, setVcardWeb] = useState('');
-    const [textInput, setTextInput] = useState('');
-
-    // Dynamic QR states
-    const [isDynamic, setIsDynamic] = useState(false);
-    const [simulatedShortUrl] = useState('https://qr.tools/dyn-abcd');
-    const [dynamicDestInput, setDynamicDestInput] = useState('https://jozistudenthub.co.za/');
-    const [simulatedDestination, setSimulatedDestination] = useState('https://jozistudenthub.co.za/');
-    const [isDestUpdating, setIsDestUpdating] = useState(false);
-    const [destUpdateMessage, setDestUpdateMessage] = useState('');
-
-    // Customization State
-    const [useGradient, setUseGradient] = useState(false);
-    const [fgColor, setFgColor] = useState('#000000');
-    const [fgColor2, setFgColor2] = useState('#3b82f6');
-    const [gradientAngle, setGradientAngle] = useState(0); // in degrees
-    const [bgColor, setBgColor] = useState('#ffffff');
-
-    // Isolated Eye colors
-    const [customEyeColors, setCustomEyeColors] = useState(false);
-    const [eyeFrameColor, setEyeFrameColor] = useState('#1e3a8a');
-    const [eyeBallColor, setEyeBallColor] = useState('#3b82f6');
-
-    // Shapes
-    const [dotType, setDotType] = useState<DotType>('square');
-    const [cornerSquareType, setCornerSquareType] = useState<CornerSquareType>('square');
-    const [cornerDotType, setCornerDotType] = useState<CornerDotType>('square');
-
-    // Logo settings
-    const [logoBase64, setLogoBase64] = useState<string | null>(null);
-    const [logoScale, setLogoScale] = useState(0.15); // Capped at 20% (0.2)
-    const [hideLogoBackground, setHideLogoBackground] = useState(true);
-
-    // Frame State
-    const [frameType, setFrameType] = useState<string>('phone');
-    const [frameText, setFrameText] = useState('SCAN ME');
-
-    // Accordion State
-    const [openSection, setOpenSection] = useState<string>('content'); // 'content', 'frame', 'pattern', 'corners', 'logo'
-
-    // Lock State
-    const [password, setPassword] = useState('');
-    const [lockedUrl, setLockedUrl] = useState<string | null>(null);
-    const [isLocking, setIsLocking] = useState(false);
-    const [lockError, setLockError] = useState('');
-
-    // Refs
-    const qrRef = useRef<HTMLDivElement>(null);
-    const frameRef = useRef<HTMLDivElement>(null);
-    const [copiedShortUrl, setCopiedShortUrl] = useState(false);
-
-    // Instantiate qr-code-styling (once)
-    const [qrCode] = useState<QRCodeStyling>(() => {
-        if (typeof window !== 'undefined') {
-            return new QRCodeStyling({
-                width: 210,
-                height: 210,
-                type: 'svg',
-                imageOptions: { hideBackgroundDots: true, imageSize: 0.15, margin: 4 },
-                dotsOptions: { color: '#000000', type: 'square' },
-                backgroundOptions: { color: '#ffffff' },
-                cornersSquareOptions: { type: 'square', color: '#000000' },
-                cornersDotOptions: { type: 'square', color: '#000000' }
-            });
-        }
-        return null as any;
-    });
-
-    useEffect(() => {
-        // Append client side once stabilized
-        if (qrRef.current && !qrRef.current.hasChildNodes() && qrCode) {
-            qrCode.append(qrRef.current);
-        }
-    }, [qrCode]);
-
-    // Construct raw QR payload
-    const getPayload = () => {
-        if (isDynamic) {
-            return simulatedShortUrl;
-        }
-
-        switch (contentType) {
-            case 'url': {
-                let formatted = urlInput.trim();
-                if (formatted && !/^https?:\/\//i.test(formatted)) {
-                    formatted = 'https://' + formatted;
-                }
-                return formatted || 'https://example.com';
-            }
-            case 'wifi': {
-                // Format: WIFI:S:SSID;T:WPA;P:PASSWORD;H:false;;
-                const ssid = wifiSsid.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/:/g, '\\:').replace(/,/g, '\\,');
-                const pass = wifiPassword.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/:/g, '\\:').replace(/,/g, '\\,');
-                return `WIFI:S:${ssid};T:${wifiEncryption};P:${wifiEncryption !== 'nopass' ? pass : ''};H:false;;`;
-            }
-            case 'vcard': {
-                // RFC VCard standard
-                return [
-                    'BEGIN:VCARD',
-                    'VERSION:3.0',
-                    `N:${vcardLast || ''};${vcardFirst || ''};;;`,
-                    `FN:${vcardFirst || ''} ${vcardLast || ''}`.trim(),
-                    vcardOrg ? `ORG:${vcardOrg}` : '',
-                    vcardMobile ? `TEL;TYPE=CELL:${vcardMobile}` : '',
-                    vcardEmail ? `EMAIL:${vcardEmail}` : '',
-                    vcardWeb ? `URL:${vcardWeb}` : '',
-                    'END:VCARD'
-                ].filter(Boolean).join('\n');
-            }
-            case 'text':
-            default:
-                return textInput || ' ';
-        }
-    };
-
-    // Update QR Code styling options in real-time
-    useEffect(() => {
-        if (!qrCode) return;
-
-        const dotsOptions: any = { type: dotType };
-        if (useGradient) {
-            dotsOptions.gradient = {
-                type: 'linear',
-                rotation: (gradientAngle * Math.PI) / 180,
-                colorStops: [{ offset: 0, color: fgColor }, { offset: 1, color: fgColor2 }]
-            };
-        } else {
-            dotsOptions.color = fgColor;
-        }
-
-        const cornersSquareOptions: any = { type: cornerSquareType };
-        const cornersDotOptions: any = { type: cornerDotType };
-
-        if (customEyeColors) {
-            cornersSquareOptions.color = eyeFrameColor;
-            cornersDotOptions.color = eyeBallColor;
-        } else {
-            cornersSquareOptions.color = fgColor;
-            cornersDotOptions.color = fgColor;
-        }
-
-        const payload = getPayload();
-
-        qrCode.update({
-            data: lockedUrl || payload,
-            dotsOptions,
-            backgroundOptions: { color: bgColor },
-            cornersSquareOptions,
-            cornersDotOptions,
-            imageOptions: {
-                hideBackgroundDots: hideLogoBackground,
-                imageSize: logoScale,
-                margin: 4
-            },
-            image: logoBase64 || undefined
-        });
-    }, [
-        urlInput, wifiSsid, wifiPassword, wifiEncryption,
-        vcardFirst, vcardLast, vcardMobile, vcardEmail, vcardOrg, vcardWeb,
-        textInput, contentType, isDynamic, simulatedShortUrl,
-        fgColor, fgColor2, useGradient, gradientAngle, bgColor,
-        customEyeColors, eyeFrameColor, eyeBallColor,
-        dotType, cornerSquareType, cornerDotType,
-        logoBase64, logoScale, hideLogoBackground,
-        lockedUrl, qrCode
-    ]);
-
-    // Contrast warnings calculator (WCAG compliance)
-    const getLuminance = (hex: string) => {
-        const cleanHex = hex.replace('#', '');
-        if (cleanHex.length !== 6) return 0;
-        const r = parseInt(cleanHex.substring(0, 2), 16) / 255;
-        const g = parseInt(cleanHex.substring(2, 4), 16) / 255;
-        const b = parseInt(cleanHex.substring(4, 6), 16) / 255;
-
-        const a = [r, g, b].map(v => {
-            return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-        });
-
-        return a[0] * 0.2126 + a[1] * 0.7152 + a[2] * 0.0722;
-    };
-
-    const getContrastRatio = (color1: string, color2: string) => {
-        const l1 = getLuminance(color1);
-        const l2 = getLuminance(color2);
-        const lighter = Math.max(l1, l2);
-        const darker = Math.min(l1, l2);
-        return (lighter + 0.05) / (darker + 0.05);
-    };
-
-    const contrastRatio1 = getContrastRatio(fgColor, bgColor);
-    const contrastRatio2 = useGradient ? getContrastRatio(fgColor2, bgColor) : contrastRatio1;
-    const eyeFrameContrast = customEyeColors ? getContrastRatio(eyeFrameColor, bgColor) : contrastRatio1;
-    const eyeBallContrast = customEyeColors ? getContrastRatio(eyeBallColor, bgColor) : contrastRatio1;
-
-    const minContrast = Math.min(contrastRatio1, contrastRatio2, eyeFrameContrast, eyeBallContrast);
-    const isUnreadable = minContrast < 2.5; // QR codes require ~2.5 - 3.0 minimum contrast to read reliably
-
-    const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        if (file) {
-            if (file.size > 2 * 1024 * 1024) return alert("Logo size should be under 2MB");
-            const reader = new FileReader();
-            reader.onload = (event) => setLogoBase64(event.target?.result as string);
-            reader.readAsDataURL(file);
-        }
-    };
-
-    const copyShortUrl = () => {
-        navigator.clipboard.writeText(simulatedShortUrl);
-        setCopiedShortUrl(true);
-        setTimeout(() => setCopiedShortUrl(false), 2000);
-    };
-
-    // Trigger simulated dynamic URL destination change
-    const handleUpdateDestination = (e: React.FormEvent) => {
-        e.preventDefault();
-        setIsDestUpdating(true);
-        setDestUpdateMessage('');
-
-        setTimeout(() => {
-            setSimulatedDestination(dynamicDestInput);
-            setIsDestUpdating(false);
-            setDestUpdateMessage('Destination URL successfully rerouted! The QR code graphics remain identical.');
-            setTimeout(() => setDestUpdateMessage(''), 4000);
-        }, 800);
-    };
-
-    // Download QR Code Mockup Frame
-    const downloadMockup = async (format: 'png' | 'jpeg') => {
-        if (!frameRef.current) return;
-        try {
-            await toPng(frameRef.current, { cacheBust: true }); // Warmup pass
-            const dataUrl = format === 'png'
-                ? await toPng(frameRef.current, { cacheBust: true, pixelRatio: 2.5 })
-                : await toJpeg(frameRef.current, { cacheBust: true, pixelRatio: 2.5, quality: 0.96, backgroundColor: bgColor });
-
-            const a = document.createElement('a');
-            a.href = dataUrl;
-            a.download = `qr-mockup-${Date.now()}.${format}`;
-            a.click();
-        } catch (e) {
-            console.error('Error rendering mockup image', e);
-            alert('Failed to generate mockup image.');
-        }
-    };
-
-    // High resolution standalone exports
-    const downloadStandalone = async (format: 'png' | 'svg') => {
-        if (!qrCode) return;
-        try {
-            const dotsOptions: any = { type: dotType };
-            if (useGradient) {
-                dotsOptions.gradient = {
-                    type: 'linear',
-                    rotation: (gradientAngle * Math.PI) / 180,
-                    colorStops: [{ offset: 0, color: fgColor }, { offset: 1, color: fgColor2 }]
-                };
-            } else {
-                dotsOptions.color = fgColor;
-            }
-
-            const cornersSquareOptions: any = { type: cornerSquareType };
-            const cornersDotOptions: any = { type: cornerDotType };
-
-            if (customEyeColors) {
-                cornersSquareOptions.color = eyeFrameColor;
-                cornersDotOptions.color = eyeBallColor;
-            } else {
-                cornersSquareOptions.color = fgColor;
-                cornersDotOptions.color = fgColor;
-            }
-
-            // High res output configuration (2000x2000px)
-            const exportQr = new QRCodeStyling({
-                width: 2000,
-                height: 2000,
-                type: format === 'svg' ? 'svg' : 'canvas',
-                data: lockedUrl || getPayload(),
-                dotsOptions,
-                backgroundOptions: { color: bgColor },
-                cornersSquareOptions,
-                cornersDotOptions,
-                imageOptions: {
-                    hideBackgroundDots: hideLogoBackground,
-                    imageSize: logoScale,
-                    margin: 4
-                },
-                image: logoBase64 || undefined
-            });
-
-            await exportQr.download({
-                name: `qr-export-${Date.now()}`,
-                extension: format
-            });
-        } catch (e) {
-            console.error('Export failed', e);
-            alert('Export failed.');
-        }
-    };
-
-    const handleLockData = async () => {
-        const payload = getPayload();
-        if (!payload) return;
-        if (!payload.startsWith('http')) return setLockError('Only actual URLs can be locked (must start with http)');
-        setIsLocking(true);
-        setLockError('');
-
-        try {
-            const res = await fetch('/api/shorten', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ url: payload, password })
-            });
-            const resData = await res.json();
-            if (!res.ok) throw new Error(resData.error);
-
-            setLockedUrl(`${window.location.origin}/${resData.entry.slug}`);
-        } catch (err: any) {
-            setLockError(err.message);
-        } finally {
-            setIsLocking(false);
-        }
-    };
-
-    const toggleSection = (section: string) => {
-        setOpenSection(openSection === section ? '' : section);
-    };
-
-    // CSS Styling utilities for interactive preview frames
-    const getFrameWrapperStyle = (): React.CSSProperties => {
-        let base: React.CSSProperties = {
-            borderTopColor: fgColor, borderRightColor: fgColor, borderBottomColor: fgColor, borderLeftColor: fgColor,
-            borderStyle: 'solid',
-            borderTopWidth: 0, borderRightWidth: 0, borderBottomWidth: 0, borderLeftWidth: 0
-        };
-
-        if (frameType.startsWith('bottom-')) {
-            base = { ...base, paddingBottom: '0.5rem', backgroundColor: bgColor, borderTopWidth: 4, borderRightWidth: 4, borderBottomWidth: 40, borderLeftWidth: 4, borderRadius: '1.5rem' };
-        } else if (frameType.startsWith('top-')) {
-            base = { ...base, paddingTop: '0.5rem', backgroundColor: bgColor, borderTopWidth: 40, borderRightWidth: 4, borderBottomWidth: 4, borderLeftWidth: 4, borderRadius: '1.5rem' };
-        } else if (frameType === 'polaroid') {
-            base = { ...base, backgroundColor: '#f8fafc', padding: '1.25rem', paddingBottom: '3.5rem', boxShadow: '0 20px 40px -10px rgba(0, 0, 0, 0.3)' };
-        } else if (frameType === 'phone') {
-            base = { ...base, backgroundColor: '#0f172a', padding: '0.85rem', paddingTop: '2.5rem', paddingBottom: '3.5rem', borderTopWidth: 10, borderRightWidth: 10, borderBottomWidth: 10, borderLeftWidth: 10, borderRadius: '2.5rem', borderColor: '#1e293b' };
-        } else if (frameType === 'badge') {
-            base = { ...base, backgroundColor: bgColor, padding: '1.5rem', borderTopWidth: 6, borderRightWidth: 6, borderBottomWidth: 6, borderLeftWidth: 6, borderRadius: '9999px', aspectRatio: '1/1' };
-        } else if (frameType === 'ticket') {
-            base = { ...base, backgroundColor: bgColor, padding: '1.25rem', borderTopWidth: 2, borderRightWidth: 2, borderBottomWidth: 2, borderLeftWidth: 2, borderStyle: 'dashed', borderRadius: '0.5rem' };
-        } else if (frameType === 'monitor') {
-            base = { ...base, backgroundColor: '#e2e8f0', padding: '0.75rem', paddingTop: '1.25rem', paddingBottom: '2.25rem', borderTopWidth: 4, borderRightWidth: 4, borderBottomWidth: 4, borderLeftWidth: 4, borderRadius: '0.75rem', borderTopColor: '#94a3b8', borderRightColor: '#94a3b8', borderBottomColor: '#94a3b8', borderLeftColor: '#94a3b8' };
-        } else if (frameType === 'clipboard') {
-            base = { ...base, backgroundColor: '#cbd5e1', padding: '1.25rem', paddingTop: '3rem', borderTopWidth: 2, borderRightWidth: 2, borderBottomWidth: 2, borderLeftWidth: 2, borderRadius: '0.75rem', borderColor: '#94a3b8' };
-        } else {
-            base = { ...base, backgroundColor: 'transparent' };
-        }
-
-        return base;
-    };
-
-    const getTooltipArrow = () => {
-        if (frameType === 'bottom-tooltip') {
-            return <div className="absolute -bottom-[20px] left-1/2 -translate-x-1/2 w-8 h-8 rotate-45 z-0 animate-in fade-in" style={{ backgroundColor: bgColor, borderBottom: `4px solid ${fgColor}`, borderRight: `4px solid ${fgColor}` }}></div>;
-        }
-        if (frameType === 'top-tooltip') {
-            return <div className="absolute -top-[20px] left-1/2 -translate-x-1/2 w-8 h-8 rotate-45 z-0 animate-in fade-in" style={{ backgroundColor: bgColor, borderTop: `4px solid ${fgColor}`, borderLeft: `4px solid ${fgColor}` }}></div>;
-        }
-        return null;
-    };
-
-    const AccordionHeader = ({ title, id, activeIcon }: { title: string, id: string, activeIcon?: React.ReactNode }) => (
-        <button
-            onClick={() => toggleSection(id)}
-            className={`w-full flex items-center justify-between p-4 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl transition-all font-semibold ${openSection === id ? 'border-brand-500/50 bg-brand-500/5' : ''}`}
-        >
-            <span className="flex items-center gap-2">
-                {activeIcon}
-                {title}
-            </span>
-            {openSection === id ? <ChevronUp className="w-5 h-5 text-slate-400" /> : <ChevronDown className="w-5 h-5 text-slate-400" />}
-        </button>
-    );
-
-    return (
-        <div className="flex flex-col lg:flex-row gap-8 items-start relative">
-
-            {/* Scrollable Left Settings Panel */}
-            <div className="flex-1 w-full space-y-6 lg:pb-32">
-                
-                {/* Header Customization Toggles */}
-                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-black/40 border border-white/5 rounded-2xl p-4">
-                    <div>
-                        <h2 className="text-xl font-bold flex items-center gap-2">
-                            <span>Campaign Routing</span>
-                        </h2>
-                        <p className="text-xs text-slate-400 mt-1">Select between static offline files or trackable dynamic links.</p>
-                    </div>
-
-                    <div className="flex bg-white/5 p-1 rounded-xl border border-white/10 w-full sm:w-auto">
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setIsDynamic(false);
-                                setLockedUrl(null);
-                            }}
-                            className={`flex-1 sm:flex-none text-xs font-semibold px-4 py-2 rounded-lg transition-all ${!isDynamic ? 'bg-blue-600/30 text-blue-300 border border-blue-500/50' : 'text-slate-400 hover:text-slate-200'}`}
-                        >
-                            Static QR
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setIsDynamic(true);
-                                setLockedUrl(null);
-                            }}
-                            className={`flex-1 sm:flex-none text-xs font-semibold px-4 py-2 rounded-lg transition-all ${isDynamic ? 'bg-purple-600/30 text-purple-300 border border-purple-500/50' : 'text-slate-400 hover:text-slate-200'}`}
-                        >
-                            Dynamic Tracking QR
-                        </button>
-                    </div>
-                </div>
-
-                {/* --- ACCORDIONS --- */}
-
-                {/* 1. CONTENT ENGINE (only relevant if Static or Dynamic) */}
-                <div className="space-y-3">
-                    <AccordionHeader title="Content Input Type" id="content" activeIcon={<FileText className="w-4 h-4 text-emerald-400" />} />
-                    {openSection === 'content' && (
-                        <div className="p-5 bg-black/20 border border-t-0 border-white/10 rounded-b-xl -mt-4 pt-6 space-y-6 animate-in fade-in slide-in-from-top-2">
-                            
-                            {!isDynamic ? (
-                                <>
-                                    {/* Static Content Toggles */}
-                                    <div className="grid grid-cols-4 gap-2">
-                                        {[
-                                            { id: 'url', label: 'URL', icon: <LinkIcon className="w-4 h-4" /> },
-                                            { id: 'wifi', label: 'Wi-Fi', icon: <Wifi className="w-4 h-4" /> },
-                                            { id: 'vcard', label: 'vCard', icon: <User className="w-4 h-4" /> },
-                                            { id: 'text', label: 'Text', icon: <FileText className="w-4 h-4" /> },
-                                        ].map(tab => (
-                                            <button
-                                                key={tab.id}
-                                                type="button"
-                                                onClick={() => {
-                                                    setContentType(tab.id as any);
-                                                    setLockedUrl(null);
-                                                }}
-                                                className={`flex flex-col items-center justify-center p-3 rounded-xl border transition-all gap-1.5 ${contentType === tab.id ? 'bg-emerald-500/10 border-emerald-500/50 text-emerald-400 shadow-md' : 'bg-white/5 border-white/10 text-slate-400 hover:bg-white/10 hover:text-slate-200'}`}
-                                            >
-                                                {tab.icon}
-                                                <span className="text-[10px] font-bold tracking-wide">{tab.label}</span>
-                                            </button>
-                                        ))}
-                                    </div>
-
-                                    {/* Content Input Form Switcher */}
-                                    <div className="pt-2">
-                                        {contentType === 'url' && (
-                                            <div className="space-y-2 animate-in fade-in duration-200">
-                                                <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider">Destination URL</label>
-                                                <input
-                                                    type="text"
-                                                    className="glass-input"
-                                                    value={urlInput}
-                                                    onChange={(e) => setUrlInput(e.target.value)}
-                                                    placeholder="example.com"
-                                                />
-                                                <p className="text-[10px] text-slate-500">Auto-validates with https:// prefix during execution.</p>
-                                            </div>
-                                        )}
-
-                                        {contentType === 'wifi' && (
-                                            <div className="space-y-4 animate-in fade-in duration-200">
-                                                <div className="grid grid-cols-2 gap-4">
-                                                    <div className="space-y-1.5">
-                                                        <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider">SSID (Network Name)</label>
-                                                        <input
-                                                            type="text"
-                                                            className="glass-input text-sm py-2"
-                                                            value={wifiSsid}
-                                                            onChange={(e) => setWifiSsid(e.target.value)}
-                                                            placeholder="Home_WiFi"
-                                                        />
-                                                    </div>
-                                                    <div className="space-y-1.5">
-                                                        <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider">Password</label>
-                                                        <input
-                                                            type="password"
-                                                            className="glass-input text-sm py-2"
-                                                            value={wifiPassword}
-                                                            onChange={(e) => setWifiPassword(e.target.value)}
-                                                            placeholder="WPA Password"
-                                                            disabled={wifiEncryption === 'nopass'}
-                                                        />
-                                                    </div>
-                                                </div>
-                                                <div className="space-y-2">
-                                                    <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider">Security Type</label>
-                                                    <div className="flex gap-2">
-                                                        {(['WPA', 'WEP', 'nopass'] as const).map((enc) => (
-                                                            <button
-                                                                key={enc}
-                                                                type="button"
-                                                                onClick={() => setWifiEncryption(enc)}
-                                                                className={`flex-1 py-2 rounded-xl text-xs font-medium border transition-all ${wifiEncryption === enc ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400' : 'bg-white/5 border-white/10 text-slate-400 hover:text-slate-200'}`}
-                                                            >
-                                                                {enc === 'WPA' ? 'WPA/WPA2' : enc === 'WEP' ? 'WEP' : 'Unsecured'}
-                                                            </button>
-                                                        ))}
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        )}
-
-                                        {contentType === 'vcard' && (
-                                            <div className="space-y-3 animate-in fade-in duration-200">
-                                                <div className="grid grid-cols-2 gap-3">
-                                                    <div>
-                                                        <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">First Name</label>
-                                                        <input type="text" className="glass-input text-sm py-2" value={vcardFirst} onChange={e => setVcardFirst(e.target.value)} placeholder="Jane" />
-                                                    </div>
-                                                    <div>
-                                                        <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Last Name</label>
-                                                        <input type="text" className="glass-input text-sm py-2" value={vcardLast} onChange={e => setVcardLast(e.target.value)} placeholder="Doe" />
-                                                    </div>
-                                                </div>
-                                                <div className="grid grid-cols-2 gap-3">
-                                                    <div>
-                                                        <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Mobile</label>
-                                                        <input type="tel" className="glass-input text-sm py-2" value={vcardMobile} onChange={e => setVcardMobile(e.target.value)} placeholder="+1 (555) 0192" />
-                                                    </div>
-                                                    <div>
-                                                        <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Email</label>
-                                                        <input type="email" className="glass-input text-sm py-2" value={vcardEmail} onChange={e => setVcardEmail(e.target.value)} placeholder="jane@doe.com" />
-                                                    </div>
-                                                </div>
-                                                <div className="grid grid-cols-2 gap-3">
-                                                    <div>
-                                                        <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Company</label>
-                                                        <input type="text" className="glass-input text-sm py-2" value={vcardOrg} onChange={e => setVcardOrg(e.target.value)} placeholder="ACME Labs" />
-                                                    </div>
-                                                    <div>
-                                                        <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Website</label>
-                                                        <input type="text" className="glass-input text-sm py-2" value={vcardWeb} onChange={e => setVcardWeb(e.target.value)} placeholder="www.example.com" />
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        )}
-
-                                        {contentType === 'text' && (
-                                            <div className="space-y-2 animate-in fade-in duration-200">
-                                                <div className="flex justify-between items-center mb-1">
-                                                    <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider">Plain Text</label>
-                                                    <span className="text-[10px] text-slate-500 font-bold">{textInput.length} chars</span>
-                                                </div>
-                                                <textarea
-                                                    className="glass-input h-24 text-sm resize-none"
-                                                    value={textInput}
-                                                    onChange={e => setTextInput(e.target.value)}
-                                                    placeholder="Type plain text to encode inside QR code..."
-                                                />
-                                            </div>
-                                        )}
-                                    </div>
-                                </>
-                            ) : (
-                                <div className="space-y-4 animate-in fade-in">
-                                    <div className="bg-purple-950/20 border border-purple-500/20 rounded-xl p-4 space-y-3">
-                                        <h3 className="text-sm font-semibold text-purple-300 flex items-center gap-1.5">
-                                            <Activity className="w-4 h-4 animate-pulse text-purple-400" />
-                                            Dynamic Redirection Dashboard
-                                        </h3>
-                                        <p className="text-xs text-slate-400">
-                                            Dynamic QRs point to a trackable short URL. You can change where this link redirects at any time without updating the QR artwork.
-                                        </p>
-
-                                        <div className="space-y-3 pt-2">
-                                            <div className="space-y-1">
-                                                <label className="block text-[10px] font-bold text-purple-300 uppercase">Simulated Short URL (Encoded in QR)</label>
-                                                <div className="flex items-center gap-2">
-                                                    <input
-                                                        type="text"
-                                                        readOnly
-                                                        className="glass-input text-xs font-mono py-2 bg-black/60 border-purple-500/20 text-purple-200 cursor-not-allowed flex-1"
-                                                        value={simulatedShortUrl}
-                                                    />
-                                                    <button
-                                                        type="button"
-                                                        onClick={copyShortUrl}
-                                                        className="p-2.5 bg-white/5 border border-white/10 hover:bg-white/10 rounded-xl text-slate-300 transition-colors"
-                                                    >
-                                                        {copiedShortUrl ? <Check className="w-4 h-4 text-green-400" /> : <Copy className="w-4 h-4" />}
-                                                    </button>
-                                                </div>
-                                            </div>
-
-                                            <form onSubmit={handleUpdateDestination} className="space-y-2 pt-2 border-t border-white/5">
-                                                <label className="block text-[10px] font-bold text-slate-400 uppercase">Target Redirect Destination</label>
-                                                <div className="flex gap-2">
-                                                    <input
-                                                        type="url"
-                                                        required
-                                                        className="glass-input text-xs py-2 flex-1"
-                                                        value={dynamicDestInput}
-                                                        onChange={(e) => setDynamicDestInput(e.target.value)}
-                                                        placeholder="https://mycompany.com/landing"
-                                                    />
-                                                    <button
-                                                        type="submit"
-                                                        disabled={isDestUpdating}
-                                                        className="px-4 py-2 bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all flex items-center gap-1 shrink-0"
-                                                    >
-                                                        {isDestUpdating ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : 'Update Target'}
-                                                    </button>
-                                                </div>
-                                            </form>
-
-                                            {destUpdateMessage && (
-                                                <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[11px] rounded-lg flex items-center gap-2 animate-in fade-in zoom-in-95">
-                                                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                                                    <span>{destUpdateMessage}</span>
-                                                </div>
-                                            )}
-                                        </div>
-                                    </div>
-                                </div>
-                            )}
-
-                        </div>
-                    )}
-                </div>
-
-                {/* 2. FRAMES */}
-                <div className="space-y-3">
-                    <AccordionHeader title="Mockup Frames" id="frame" activeIcon={<Monitor className="w-4 h-4 text-blue-400" />} />
-                    {openSection === 'frame' && (
-                        <div className="p-5 bg-black/20 border border-t-0 border-white/10 rounded-b-xl -mt-4 pt-6 space-y-4 animate-in fade-in slide-in-from-top-2">
-                            <p className="text-xs text-slate-400">Select an interactive shell to frame the live QR rendering.</p>
-
-                            <div className="grid grid-cols-4 md:grid-cols-5 gap-3">
-                                {FRAMES.map(f => (
-                                    <button
-                                        key={f.id}
-                                        onClick={() => setFrameType(f.id)}
-                                        title={f.label}
-                                        className={`aspect-square rounded-xl flex items-center justify-center transition-all ${frameType === f.id ? 'bg-blue-500/20 border-2 border-blue-500 shadow-lg scale-95' : 'bg-white/5 border border-white/10 hover:bg-white/10'}`}
-                                    >
-                                        {f.icon}
-                                    </button>
-                                ))}
-                            </div>
-
-                            {frameType !== 'none' && (
-                                <div className="mt-4 pt-3 border-t border-white/5">
-                                    <label className="text-xs font-semibold text-slate-400 mb-1.5 block">Frame Heading Label</label>
-                                    <input
-                                        type="text"
-                                        value={frameText}
-                                        onChange={e => setFrameText(e.target.value)}
-                                        maxLength={25}
-                                        placeholder="SCAN ME"
-                                        className="glass-input py-2 font-bold text-center tracking-wider text-sm"
-                                    />
-                                </div>
-                            )}
-                        </div>
-                    )}
-                </div>
-
-                {/* 3. PATTERNS & COLORS */}
-                <div className="space-y-3">
-                    <AccordionHeader title="QR Pattern & Custom Colors" id="pattern" activeIcon={<Sparkles className="w-4 h-4 text-indigo-400" />} />
-                    {openSection === 'pattern' && (
-                        <div className="p-5 bg-black/20 border border-t-0 border-white/10 rounded-b-xl -mt-4 pt-6 space-y-6 animate-in fade-in slide-in-from-top-2">
-                            
-                            {/* Body Pattern Grid */}
-                            <div>
-                                <label className="block text-xs font-semibold text-slate-400 mb-3 uppercase tracking-wider">Body Pattern Style</label>
-                                <div className="grid grid-cols-5 gap-2.5">
-                                    {[
-                                        { id: 'square', label: 'Squares', element: <div className="grid grid-cols-3 gap-0.5 w-6 h-6"><div className="bg-current"></div><div className="bg-current"></div><div className="bg-current"></div><div className="bg-current"></div><div className="bg-current"></div><div className="bg-current"></div><div className="bg-current"></div><div className="bg-current"></div><div className="bg-current"></div></div> },
-                                        { id: 'dots', label: 'Dots', element: <div className="grid grid-cols-3 gap-0.5 w-6 h-6"><div className="bg-current rounded-full"></div><div className="bg-current rounded-full"></div><div className="bg-current rounded-full"></div><div className="bg-current rounded-full"></div><div className="bg-current rounded-full"></div><div className="bg-current rounded-full"></div><div className="bg-current rounded-full"></div><div className="bg-current rounded-full"></div><div className="bg-current rounded-full"></div></div> },
-                                        { id: 'extra-rounded', label: 'Diamonds', element: <div className="grid grid-cols-3 gap-0.5 w-6 h-6 rotate-45 scale-75"><div className="bg-current"></div><div className="bg-current"></div><div className="bg-current"></div><div className="bg-current"></div><div className="bg-current"></div><div className="bg-current"></div><div className="bg-current"></div><div className="bg-current"></div><div className="bg-current"></div></div> },
-                                        { id: 'classy', label: 'Crosses', element: <div className="flex items-center justify-center font-bold text-lg leading-none">+</div> },
-                                        { id: 'rounded', label: 'Blocks', element: <div className="grid grid-cols-3 gap-0.5 w-6 h-6"><div className="bg-current rounded-[2px]"></div><div className="bg-current rounded-[2px]"></div><div className="bg-current rounded-[2px]"></div><div className="bg-current rounded-[2px]"></div><div className="bg-current rounded-[2px]"></div><div className="bg-current rounded-[2px]"></div><div className="bg-current rounded-[2px]"></div><div className="bg-current rounded-[2px]"></div><div className="bg-current rounded-[2px]"></div></div> },
-                                    ].map(pat => (
-                                        <button
-                                            key={pat.id}
-                                            type="button"
-                                            onClick={() => setDotType(pat.id as DotType)}
-                                            className={`aspect-square rounded-xl flex flex-col items-center justify-center p-1 border transition-all ${dotType === pat.id ? 'bg-indigo-500/20 border-indigo-500 text-indigo-400 shadow-md scale-95' : 'bg-white/5 border-white/10 hover:bg-white/10 text-slate-300'}`}
-                                        >
-                                            {pat.element}
-                                            <span className="text-[9px] font-medium mt-1">{pat.label}</span>
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
-
-                            {/* Foreground Color Settings */}
-                            <div className="bg-white/5 p-4 rounded-xl space-y-4">
-                                <div className="flex items-center justify-between">
-                                    <span className="text-xs font-semibold text-slate-300 uppercase tracking-wide">Linear Gradient Pattern</span>
-                                    <label className="relative inline-flex items-center cursor-pointer">
-                                        <input type="checkbox" className="sr-only peer" checked={useGradient} onChange={(e) => setUseGradient(e.target.checked)} />
-                                        <div className="w-9 h-5 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-500"></div>
-                                    </label>
-                                </div>
-
-                                <div className="flex gap-4">
-                                    <div className="flex-1">
-                                        <label className="text-[10px] text-slate-400 mb-1.5 block">{useGradient ? 'Start Color' : 'QR Color'}</label>
-                                        <div className="flex items-center gap-2 bg-black/40 border border-white/10 rounded-lg p-1.5">
-                                            <input type="color" value={fgColor} onChange={(e) => setFgColor(e.target.value)} className="w-8 h-8 rounded bg-transparent border-0 cursor-pointer" />
-                                            <span className="text-xs font-mono text-slate-300 uppercase">{fgColor}</span>
-                                        </div>
-                                    </div>
-
-                                    {useGradient && (
-                                        <div className="flex-1 animate-in fade-in">
-                                            <label className="text-[10px] text-slate-400 mb-1.5 block">End Color</label>
-                                            <div className="flex items-center gap-2 bg-black/40 border border-white/10 rounded-lg p-1.5">
-                                                <input type="color" value={fgColor2} onChange={(e) => setFgColor2(e.target.value)} className="w-8 h-8 rounded bg-transparent border-0 cursor-pointer" />
-                                                <span className="text-xs font-mono text-slate-300 uppercase">{fgColor2}</span>
-                                            </div>
-                                        </div>
-                                    )}
-                                </div>
-
-                                {useGradient && (
-                                    <div className="pt-2 animate-in fade-in">
-                                        <div className="flex justify-between text-[10px] text-slate-400 mb-1 font-bold">
-                                            <span>GRADIENT ROTATION ANGLE</span>
-                                            <span className="text-indigo-400">{gradientAngle}°</span>
-                                        </div>
-                                        <input 
-                                            type="range" 
-                                            min="0" 
-                                            max="360" 
-                                            value={gradientAngle}
-                                            onChange={(e) => setGradientAngle(Number(e.target.value))}
-                                            className="w-full h-1 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-indigo-500"
-                                        />
-                                    </div>
-                                )}
-                            </div>
-
-                            {/* Background Color Settings */}
-                            <div>
-                                <label className="text-xs font-semibold text-slate-400 mb-1.5 block uppercase tracking-wider">Background Color</label>
-                                <div className="flex items-center gap-2 bg-black/40 border border-white/10 rounded-lg p-1.5 w-full sm:w-1/2">
-                                    <input type="color" value={bgColor} onChange={(e) => setBgColor(e.target.value)} className="w-8 h-8 rounded bg-transparent border-0 cursor-pointer" />
-                                    <span className="text-xs font-mono text-slate-300 uppercase">{bgColor}</span>
-                                </div>
-                            </div>
-
-                            {/* Isolated Eye Color Suite */}
-                            <div className="bg-white/5 p-4 rounded-xl space-y-4">
-                                <div className="flex items-center justify-between">
-                                    <span className="text-xs font-semibold text-slate-300 uppercase tracking-wide">Isolated Custom Eye Colors</span>
-                                    <label className="relative inline-flex items-center cursor-pointer">
-                                        <input type="checkbox" className="sr-only peer" checked={customEyeColors} onChange={(e) => setCustomEyeColors(e.target.checked)} />
-                                        <div className="w-9 h-5 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-500"></div>
-                                    </label>
-                                </div>
-
-                                {customEyeColors && (
-                                    <div className="grid grid-cols-2 gap-4 animate-in fade-in">
-                                        <div>
-                                            <label className="text-[10px] text-slate-400 mb-1.5 block">Eye Frame (Outer Square)</label>
-                                            <div className="flex items-center gap-2 bg-black/40 border border-white/10 rounded-lg p-1.5">
-                                                <input type="color" value={eyeFrameColor} onChange={(e) => setEyeFrameColor(e.target.value)} className="w-8 h-8 rounded bg-transparent border-0 cursor-pointer" />
-                                                <span className="text-xs font-mono text-slate-300 uppercase">{eyeFrameColor}</span>
-                                            </div>
-                                        </div>
-                                        <div>
-                                            <label className="text-[10px] text-slate-400 mb-1.5 block">Eye Ball (Inner Dot)</label>
-                                            <div className="flex items-center gap-2 bg-black/40 border border-white/10 rounded-lg p-1.5">
-                                                <input type="color" value={eyeBallColor} onChange={(e) => setEyeBallColor(e.target.value)} className="w-8 h-8 rounded bg-transparent border-0 cursor-pointer" />
-                                                <span className="text-xs font-mono text-slate-300 uppercase">{eyeBallColor}</span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-
-                        </div>
-                    )}
-                </div>
-
-                {/* 4. CORNERS STYLE SELECTOR */}
-                <div className="space-y-3">
-                    <AccordionHeader title="Eye Shapes" id="corners" activeIcon={<CheckCircle2 className="w-4 h-4 text-purple-400" />} />
-                    {openSection === 'corners' && (
-                        <div className="p-5 bg-black/20 border border-t-0 border-white/10 rounded-b-xl -mt-4 pt-6 space-y-6 animate-in fade-in slide-in-from-top-2">
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-
-                                <div>
-                                    <p className="text-xs font-semibold text-slate-400 mb-3 uppercase tracking-wider">Eye Frame (Outer)</p>
-                                    <div className="flex gap-3">
-                                        {[
-                                            { id: 'square', element: <div className="w-5 h-5 border-2 border-current rounded-[0px]"></div> },
-                                            { id: 'extra-rounded', element: <div className="w-5 h-5 border-2 border-current rounded-md"></div> },
-                                            { id: 'dot', element: <div className="w-5 h-5 border-2 border-current rounded-full"></div> },
-                                        ].map(p => (
-                                            <button
-                                                key={p.id}
-                                                type="button"
-                                                onClick={() => setCornerSquareType(p.id as CornerSquareType)}
-                                                className={`w-12 h-12 rounded-xl flex items-center justify-center border transition-all ${cornerSquareType === p.id ? 'bg-purple-500/20 border-purple-500 text-purple-400 shadow-md scale-95' : 'bg-white/5 border-white/10 hover:bg-white/10 text-slate-300'}`}
-                                            >
-                                                {p.element}
-                                            </button>
-                                        ))}
-                                    </div>
-                                </div>
-
-                                <div>
-                                    <p className="text-xs font-semibold text-slate-400 mb-3 uppercase tracking-wider">Eye Ball (Inner)</p>
-                                    <div className="flex gap-3">
-                                        {[
-                                            { id: 'square', element: <div className="w-3.5 h-3.5 bg-current rounded-[0px]"></div> },
-                                            { id: 'dot', element: <div className="w-3.5 h-3.5 bg-current rounded-full"></div> },
-                                        ].map(p => (
-                                            <button
-                                                key={p.id}
-                                                type="button"
-                                                onClick={() => setCornerDotType(p.id as CornerDotType)}
-                                                className={`w-12 h-12 rounded-xl flex items-center justify-center border transition-all ${cornerDotType === p.id ? 'bg-purple-500/20 border-purple-500 text-purple-400 shadow-md scale-95' : 'bg-white/5 border-white/10 hover:bg-white/10 text-slate-300'}`}
-                                            >
-                                                {p.element}
-                                            </button>
-                                        ))}
-                                    </div>
-                                </div>
-
-                            </div>
-                        </div>
-                    )}
-                </div>
-
-                {/* 5. LOGO INTEGRATION */}
-                <div className="space-y-3">
-                    <AccordionHeader title="Logo Upload" id="logo" activeIcon={<Upload className="w-4 h-4 text-amber-400" />} />
-                    {openSection === 'logo' && (
-                        <div className="p-5 bg-black/20 border border-t-0 border-white/10 rounded-b-xl -mt-4 pt-6 space-y-4 animate-in fade-in slide-in-from-top-2">
-                            <p className="text-xs text-slate-400">Embed your brand logo in the center of the QR code matrix.</p>
-                            
-                            {!logoBase64 ? (
-                                <label className="flex flex-col items-center justify-center p-6 border-2 border-dashed border-white/20 rounded-xl hover:border-amber-400 hover:bg-amber-400/5 transition-all cursor-pointer">
-                                    <Upload className="w-6 h-6 text-slate-400 mb-2" />
-                                    <span className="text-xs font-bold text-slate-200">Select Image</span>
-                                    <span className="text-[9px] text-slate-500 mt-1">PNG, JPG, or SVG up to 2MB</span>
-                                    <input type="file" accept="image/*" onChange={handleLogoUpload} className="hidden" />
-                                </label>
-                            ) : (
-                                <div className="space-y-4">
-                                    <div className="flex items-center justify-between p-3 bg-black/30 border border-white/10 rounded-xl">
-                                        <div className="flex items-center gap-3">
-                                            <img src={logoBase64} alt="Logo Preview" className="w-10 h-10 rounded bg-white object-contain border border-white/10" />
-                                            <span className="text-xs text-amber-400 font-bold border border-amber-500/30 bg-amber-500/10 px-3 py-1 rounded-full flex items-center gap-1.5"><Check className="w-3.5 h-3.5" /> Embedded</span>
-                                        </div>
-                                        <button onClick={() => setLogoBase64(null)} className="p-2.5 text-red-400 hover:bg-red-400/20 rounded-xl transition-colors shrink-0">
-                                            <Trash2 className="w-4.5 h-4.5" />
-                                        </button>
-                                    </div>
-
-                                    {/* Logo Controls */}
-                                    <div className="space-y-4 bg-white/5 p-4 rounded-xl">
-                                        <div>
-                                            <div className="flex justify-between text-[10px] text-slate-400 mb-1 font-bold">
-                                                <span>LOGO DISPLAY SCALE</span>
-                                                <span className="text-amber-400">{Math.round(logoScale * 100)}%</span>
-                                            </div>
-                                            <input 
-                                                type="range" 
-                                                min="0.05" 
-                                                max="0.20" 
-                                                step="0.01"
-                                                value={logoScale}
-                                                onChange={(e) => setLogoScale(Number(e.target.value))}
-                                                className="w-full h-1 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-amber-500"
-                                            />
-                                            <p className="text-[9px] text-slate-500 mt-1 font-medium">Safe cap at 20% to prevent blocking QR scanner readability.</p>
-                                        </div>
-
-                                        <div className="flex items-center justify-between border-t border-white/5 pt-3">
-                                            <span className="text-xs font-semibold text-slate-300">CLEAR QR MATRIX BEHIND LOGO</span>
-                                            <label className="relative inline-flex items-center cursor-pointer">
-                                                <input type="checkbox" className="sr-only peer" checked={hideLogoBackground} onChange={(e) => setHideLogoBackground(e.target.checked)} />
-                                                <div className="w-9 h-5 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-500"></div>
-                                            </label>
-                                        </div>
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-                    )}
-                </div>
-
-                {/* 6. PASSWORD LOCK SUITE (Only relevant for URLs) */}
-                {(!isDynamic && contentType === 'url') && (
-                    <div className="p-4 bg-black/40 border border-white/5 rounded-2xl flex flex-col md:flex-row gap-4 items-center animate-in fade-in">
-                        <div className="flex-1 w-full">
-                            <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-300 mb-1.5 uppercase tracking-wider">
-                                <Lock className="w-3.5 h-3.5 text-blue-400" /> Secure Link Lock (Optional)
-                            </label>
-                            <input
-                                type="password"
-                                placeholder="Unlock with password on destination redirect"
-                                value={password}
-                                onChange={(e) => setPassword(e.target.value)}
-                                className="glass-input py-2 text-xs"
-                            />
-                        </div>
-                        <div className="shrink-0 w-full md:w-auto self-end">
-                            <button
-                                onClick={handleLockData}
-                                disabled={isLocking || !password || lockedUrl !== null}
-                                className="w-full glass-button py-2 px-5 bg-blue-600/20 text-blue-300 border-blue-500/30 disabled:opacity-40 text-xs font-bold"
-                            >
-                                {lockedUrl ? <Check className="w-3.5 h-3.5 mx-auto" /> : isLocking ? 'Securing...' : 'Lock QR Destination'}
-                            </button>
-                        </div>
-                    </div>
-                )}
-                {lockError && <p className="text-red-400 text-xs mt-1 animate-in fade-in">{lockError}</p>}
-                {lockedUrl && (
-                    <div className="p-3 bg-green-500/10 border border-green-500/20 text-green-400 text-[11px] rounded-lg animate-in fade-in">
-                        🔐 **Locked Destination URL**: `{lockedUrl}`
-                    </div>
-                )}
-
-            </div>
-
-            {/* STICKY RIGHT PREVIEW PANEL */}
-            <div className="lg:w-[410px] shrink-0 lg:sticky lg:top-8 flex flex-col items-center space-y-5 self-start z-10 w-full mb-10">
-
-                <div className="flex items-center gap-1.5 font-bold text-xs bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-5 py-2 rounded-full">
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                    INTERACTIVE RENDER PREVIEW
-                </div>
-
-                <div className="p-5 rounded-3xl flex flex-col items-center justify-center w-full relative bg-slate-900/40 border border-white/5 shadow-2xl backdrop-blur-3xl min-h-[380px]">
-
-                    {/* Export Wrapper - Kept stable in DOM with dynamic CSS injected */}
-                    <div
-                        ref={frameRef}
-                        className="relative flex flex-col items-center justify-center transition-all bg-transparent w-full px-2 py-4"
-                    >
-                        {/* THE ACTUAL MAGIC CONDITIONAL WRAPPER STYLED VIA INLINE CSS */}
-                        <div
-                            className="relative flex flex-col items-center justify-center shadow-xl transition-all duration-300"
-                            style={getFrameWrapperStyle()}
-                        >
-
-                            {/* iPhone Notch */}
-                            {frameType === 'phone' && (
-                                <div className="w-20 h-5 bg-slate-800 rounded-b-xl absolute top-0 left-1/2 -translate-x-1/2 z-10 flex justify-center items-center">
-                                    <div className="w-10 h-1 bg-slate-900 rounded-full"></div>
-                                </div>
-                            )}
-
-                            {/* Clipboard Top */}
-                            {frameType === 'clipboard' && (
-                                <div className="w-20 h-5 bg-slate-400 rounded-t-md absolute -top-4 left-1/2 -translate-x-1/2 z-10 border border-slate-500"></div>
-                            )}
-
-                            {/* Monitor Stand */}
-                            {frameType === 'monitor' && (
-                                <div className="w-16 h-6 bg-slate-400 absolute -bottom-[26px] left-1/2 -translate-x-1/2 z-0 border-x border-slate-500 flex items-end justify-center">
-                                    <div className="w-24 h-1.5 bg-slate-600 rounded-t-full absolute -bottom-[1px]"></div>
-                                </div>
-                            )}
-
-                            {/* Top Text Overlays */}
-                            {frameType.startsWith('top-') && (
-                                <div className="absolute top-0.5 w-full flex items-center justify-center text-black font-extrabold text-[11px] tracking-widest z-10 uppercase">
-                                    {frameText}
-                                </div>
-                            )}
-
-                            {frameType === 'ticket' && (
-                                <div className="w-full flex items-center justify-center text-slate-800 font-extrabold text-[11px] tracking-widest mb-3 uppercase border-b border-dashed border-slate-400 pb-2">
-                                    {frameText}
-                                </div>
-                            )}
-
-                            {/* ------------------------------------- */}
-                            {/* STABLE QR CANVAS REF CONTAINER ALWAYS LIVES HERE! */}
-                            <div className="bg-transparent rounded-lg relative z-20 flex items-center justify-center pointer-events-none p-1.5 w-[215px] h-[215px]">
-                                <div ref={qrRef} className="rounded overflow-hidden relative z-20" style={{ backgroundColor: bgColor }} />
-                            </div>
-                            {/* ------------------------------------- */}
-
-                            {/* Bottom Text Overlays */}
-                            {frameType.startsWith('bottom-') && (
-                                <div className="absolute bottom-0.5 w-full flex flex-col justify-end text-black font-extrabold text-[11px] tracking-widest z-10 items-center h-8 pb-[4px] uppercase">
-                                    {frameText}
-                                </div>
-                            )}
-
-                            {frameType === 'polaroid' && (
-                                <div className="w-full text-center text-slate-800 font-medium text-lg mt-3 z-10 tracking-wide">
-                                    {frameText}
-                                </div>
-                            )}
-
-                            {frameType === 'badge' && (
-                                <div className="w-[140px] text-center text-slate-800 font-black tracking-tighter text-[10px] mt-2.5 uppercase z-10 bg-white/90 py-0.5 rounded shadow-sm">
-                                    {frameText}
-                                </div>
-                            )}
-
-                            {frameType === 'phone' && (
-                                <>
-                                    <div className="w-full text-center text-white font-semibold text-xs mt-4 opacity-90 z-10 tracking-wider uppercase">{frameText}</div>
-                                    <div className="w-12 h-1 bg-white/20 rounded-full absolute bottom-1.5 left-1/2 -translate-x-1/2 z-10"></div>
-                                </>
-                            )}
-
-                            {getTooltipArrow()}
-                        </div>
-                    </div>
-
-                </div>
-
-                {/* Contrast warning element */}
-                {isUnreadable && (
-                    <div className="w-full p-3.5 bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs rounded-2xl flex items-start gap-2 animate-in slide-in-from-bottom-2">
-                        <AlertTriangle className="w-5 h-5 shrink-0 text-amber-500" />
-                        <div>
-                            <span className="font-bold block">⚠️ Low Readability Contrast</span>
-                            <span className="text-[11px] leading-relaxed text-slate-300">
-                                The current contrast ratio ({minContrast.toFixed(2)}:1) is below recommended levels. QR scanners may fail to scan it. Please increase foreground depth or lighten background colors.
-                            </span>
-                        </div>
-                    </div>
-                )}
-
-                {/* STANDALONE / VECTOR EXPORT MATRIX TRAY */}
-                <div className="w-full bg-black/40 border border-white/5 rounded-2xl p-4 space-y-3">
-                    <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Export Standalone Art Assets</h3>
-                    <div className="grid grid-cols-2 gap-2">
-                        <button 
-                            onClick={() => downloadStandalone('png')} 
-                            className="p-2.5 bg-white/5 hover:bg-white/10 border border-white/10 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all"
-                        >
-                            <Download className="w-4 h-4 text-emerald-400" /> standalone PNG (2000px)
-                        </button>
-                        <button 
-                            onClick={() => downloadStandalone('svg')} 
-                            className="p-2.5 bg-white/5 hover:bg-white/10 border border-white/10 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all"
-                        >
-                            <Download className="w-4 h-4 text-purple-400" /> scalable Vector (SVG)
-                        </button>
-                    </div>
-
-                    <div className="h-px bg-white/5 my-1" />
-
-                    <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Download Mockup Frame</h3>
-                    <div className="grid grid-cols-2 gap-2">
-                        <button 
-                            onClick={() => downloadMockup('png')} 
-                            className="p-2.5 bg-blue-600/10 hover:bg-blue-600/20 border border-blue-500/20 text-blue-300 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all"
-                        >
-                            <Download className="w-4 h-4" /> Mockup PNG
-                        </button>
-                        <button 
-                            onClick={() => downloadMockup('jpeg')} 
-                            className="p-2.5 bg-indigo-600/10 hover:bg-indigo-600/20 border border-indigo-500/20 text-indigo-300 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all"
-                        >
-                            <Download className="w-4 h-4" /> Mockup JPEG
-                        </button>
-                    </div>
-                </div>
-
-                {/* DYNAMIC MARKETING MOCK ANALYTICS PANEL */}
-                {isDynamic && (
-                    <div className="w-full bg-black/40 border border-purple-500/20 rounded-2xl p-4 space-y-4 animate-in fade-in duration-300">
-                        <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-purple-300 uppercase tracking-wider flex items-center gap-1.5">
-                                <BarChart2 className="w-4 h-4" /> Marketing Campaigns Insight
-                            </span>
-                            <span className="text-[10px] text-green-400 border border-green-500/20 bg-green-500/10 px-2 py-0.5 rounded-full font-bold uppercase tracking-wide">Live</span>
-                        </div>
-
-                        {/* Top KPI row */}
-                        <div className="grid grid-cols-2 gap-2">
-                            <div className="bg-white/5 border border-white/5 rounded-xl p-3">
-                                <span className="block text-[10px] text-slate-400 uppercase font-semibold">Total Scan Counts</span>
-                                <div className="flex items-baseline gap-1.5 mt-1">
-                                    <span className="text-lg font-extrabold text-white">1,482</span>
-                                    <span className="text-[10px] text-emerald-400 font-bold">+18.2%</span>
-                                </div>
-                            </div>
-                            <div className="bg-white/5 border border-white/5 rounded-xl p-3">
-                                <span className="block text-[10px] text-slate-400 uppercase font-semibold">Target Redirect URL</span>
-                                <div className="text-xs font-bold text-purple-400 truncate mt-1.5" title={simulatedDestination}>
-                                    {simulatedDestination.replace(/^https?:\/\//i, '') || 'None'}
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Device Progress Bars */}
-                        <div className="space-y-2.5">
-                            <span className="block text-[10px] text-slate-400 font-bold uppercase tracking-wider">Top Scanning Devices</span>
-                            <div className="space-y-1.5">
-                                <div>
-                                    <div className="flex justify-between text-[11px] text-slate-300 mb-0.5">
-                                        <span className="flex items-center gap-1 font-medium"><Smartphone className="w-3.5 h-3.5 text-purple-400" /> Mobile (iOS & Android)</span>
-                                        <span className="font-bold">84%</span>
-                                    </div>
-                                    <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                                        <div className="h-full bg-gradient-to-r from-purple-500 to-indigo-500" style={{ width: '84%' }}></div>
-                                    </div>
-                                </div>
-                                <div>
-                                    <div className="flex justify-between text-[11px] text-slate-300 mb-0.5">
-                                        <span className="flex items-center gap-1 font-medium"><Monitor className="w-3.5 h-3.5 text-slate-400" /> Desktop Workstations</span>
-                                        <span className="font-bold">12%</span>
-                                    </div>
-                                    <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                                        <div className="h-full bg-slate-500" style={{ width: '12%' }}></div>
-                                    </div>
-                                </div>
-                                <div>
-                                    <div className="flex justify-between text-[11px] text-slate-300 mb-0.5">
-                                        <span className="flex items-center gap-1 font-medium"><Smartphone className="w-3.5 h-3.5 text-slate-500" /> Tablets & Tablets</span>
-                                        <span className="font-bold">4%</span>
-                                    </div>
-                                    <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                                        <div className="h-full bg-slate-600" style={{ width: '4%' }}></div>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Peak times SVG curved graph */}
-                        <div className="space-y-2">
-                            <span className="block text-[10px] text-slate-400 font-bold uppercase tracking-wider">Peak Scan Times (Last 7 Days)</span>
-                            <div className="w-full h-24 bg-white/5 border border-white/5 rounded-xl p-2.5 flex items-center justify-center">
-                                <svg viewBox="0 0 280 80" className="w-full h-full text-purple-500 overflow-visible">
-                                    <defs>
-                                        <linearGradient id="glowGrad" x1="0" y1="0" x2="0" y2="1">
-                                            <stop offset="0%" stopColor="#a855f7" stopOpacity="0.4" />
-                                            <stop offset="100%" stopColor="#a855f7" stopOpacity="0.0" />
-                                        </linearGradient>
-                                    </defs>
-                                    {/* Grids */}
-                                    <line x1="0" y1="20" x2="280" y2="20" stroke="white" strokeOpacity="0.05" strokeDasharray="3 3" />
-                                    <line x1="0" y1="50" x2="280" y2="50" stroke="white" strokeOpacity="0.05" strokeDasharray="3 3" />
-                                    {/* Gradient Fill under Path */}
-                                    <path 
-                                        d="M 0 80 Q 20 60 40 70 T 80 20 T 120 40 T 160 15 T 200 65 T 240 30 T 280 60 L 280 80 Z" 
-                                        fill="url(#glowGrad)" 
-                                    />
-                                    {/* Curve path */}
-                                    <path 
-                                        d="M 0 80 Q 20 60 40 70 T 80 20 T 120 40 T 160 15 T 200 65 T 240 30 T 280 60" 
-                                        fill="none" 
-                                        stroke="#a855f7" 
-                                        strokeWidth="2.5" 
-                                        strokeLinecap="round"
-                                    />
-                                    {/* Data dots */}
-                                    <circle cx="80" cy="20" r="4.5" fill="#c084fc" stroke="#000" strokeWidth="1.5" className="animate-pulse" />
-                                    <circle cx="160" cy="15" r="4.5" fill="#c084fc" stroke="#000" strokeWidth="1.5" className="animate-pulse" />
-                                    {/* Tooltip labels */}
-                                    <text x="80" y="12" fill="#c084fc" fontSize="9" fontWeight="bold" textAnchor="middle">Peak</text>
-                                    <text x="160" y="7" fill="#c084fc" fontSize="9" fontWeight="bold" textAnchor="middle">Weekend</text>
-                                    {/* Days labels */}
-                                    <text x="5" y="76" fill="#64748b" fontSize="8">Mon</text>
-                                    <text x="93" y="76" fill="#64748b" fontSize="8">Wed</text>
-                                    <text x="186" y="76" fill="#64748b" fontSize="8">Fri</text>
-                                    <text x="260" y="76" fill="#64748b" fontSize="8">Sun</text>
-                                </svg>
-                            </div>
-                        </div>
-                    </div>
-                )}
-
-            </div>
-
+const ERROR_LEVELS: { value: ErrorCorrectionLevel; label: string; hint: string }[] = [
+  { value: 'L', label: 'L (7%)', hint: 'Compact' },
+  { value: 'M', label: 'M (15%)', hint: 'Standard' },
+  { value: 'Q', label: 'Q (25%)', hint: 'Resilient' },
+  { value: 'H', label: 'H (30%)', hint: 'Best for logos' },
+];
+
+const DOT_PATTERNS: { id: DotType; label: string }[] = [
+  { id: 'square', label: 'Square' },
+  { id: 'rounded', label: 'Rounded' },
+  { id: 'dots', label: 'Dots' },
+  { id: 'extra-rounded', label: 'Smooth' },
+  { id: 'classy', label: 'Classy' },
+];
+
+const CORNER_FRAMES: { id: CornerSquareType; label: string }[] = [
+  { id: 'square', label: 'Square' },
+  { id: 'extra-rounded', label: 'Rounded' },
+  { id: 'dot', label: 'Circle' },
+];
+
+const CORNER_DOTS: { id: CornerDotType; label: string }[] = [
+  { id: 'square', label: 'Square' },
+  { id: 'dot', label: 'Circle' },
+];
+
+interface FrameOption {
+  id: string;
+  label: string;
+}
+
+const FRAME_OPTIONS: FrameOption[] = [
+  { id: 'none', label: 'None' },
+  { id: 'bottom-solid', label: 'Bottom Bar' },
+  { id: 'bottom-tooltip', label: 'Bottom Tag' },
+  { id: 'top-solid', label: 'Top Bar' },
+  { id: 'top-tooltip', label: 'Top Tag' },
+  { id: 'polaroid', label: 'Card' },
+  { id: 'phone', label: 'Phone' },
+  { id: 'badge', label: 'Badge' },
+  { id: 'ticket', label: 'Ticket' },
+  { id: 'monitor', label: 'Display' },
+  { id: 'clipboard', label: 'Board' },
+];
+
+function normalizeHex(hex: string): string | null {
+  const clean = hex.trim().replace('#', '');
+  if (/^[0-9a-fA-F]{6}$/.test(clean)) return `#${clean.toLowerCase()}`;
+  if (/^[0-9a-fA-F]{3}$/.test(clean)) {
+    return `#${clean[0]}${clean[0]}${clean[1]}${clean[1]}${clean[2]}${clean[2]}`.toLowerCase();
+  }
+  return null;
+}
+
+function getLuminance(hex: string): number {
+  const norm = normalizeHex(hex);
+  if (!norm) return 0;
+  const r = parseInt(norm.slice(1, 3), 16) / 255;
+  const g = parseInt(norm.slice(3, 5), 16) / 255;
+  const b = parseInt(norm.slice(5, 7), 16) / 255;
+
+  const [lr, lg, lb] = [r, g, b].map((v) =>
+    v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
+  );
+  return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
+}
+
+function getContrastRatio(hex1: string, hex2: string): number {
+  const l1 = getLuminance(hex1);
+  const l2 = getLuminance(hex2);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+function getReadableTextColor(surfaceHex: string): '#ffffff' | '#18181b' {
+  const whiteContrast = getContrastRatio(surfaceHex, '#ffffff');
+  const darkContrast = getContrastRatio(surfaceHex, '#18181b');
+  return whiteContrast >= darkContrast ? '#ffffff' : '#18181b';
+}
+
+function escapeWifiField(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/:/g, '\\:').replace(/,/g, '\\,');
+}
+
+function FrameThumbnail({ id }: { id: string }) {
+  switch (id) {
+    case 'none':
+      return (
+        <div className="w-7 h-7 rounded border border-dashed border-current/40 flex items-center justify-center">
+          <div className="w-3.5 h-3.5 rounded-[2px] border border-current/60" />
         </div>
+      );
+    case 'bottom-solid':
+      return (
+        <div className="w-7 h-7 rounded border-2 border-current flex flex-col justify-end overflow-hidden">
+          <div className="w-full h-2 bg-current" />
+        </div>
+      );
+    case 'bottom-tooltip':
+      return (
+        <div className="w-7 h-7 rounded border-2 border-current flex flex-col justify-end relative">
+          <div className="w-full h-2 bg-current" />
+          <div className="w-1.5 h-1.5 bg-current rotate-45 absolute -bottom-1 left-1/2 -translate-x-1/2" />
+        </div>
+      );
+    case 'top-solid':
+      return (
+        <div className="w-7 h-7 rounded border-2 border-current flex flex-col justify-start overflow-hidden">
+          <div className="w-full h-2 bg-current" />
+        </div>
+      );
+    case 'top-tooltip':
+      return (
+        <div className="w-7 h-7 rounded border-2 border-current flex flex-col justify-start relative">
+          <div className="w-full h-2 bg-current" />
+          <div className="w-1.5 h-1.5 bg-current rotate-45 absolute -top-1 left-1/2 -translate-x-1/2" />
+        </div>
+      );
+    case 'polaroid':
+      return (
+        <div className="w-6 h-8 rounded-[3px] border-2 border-current p-0.5 flex flex-col">
+          <div className="w-full h-4 bg-current/30 rounded-[1px]" />
+        </div>
+      );
+    case 'phone':
+      return (
+        <div className="w-5 h-8 rounded-md border-2 border-current flex flex-col items-center pt-1 gap-1">
+          <div className="w-2 h-0.5 rounded-full bg-current" />
+          <div className="w-3 h-3 bg-current/30 rounded-[1px]" />
+        </div>
+      );
+    case 'badge':
+      return (
+        <div className="w-7 h-7 rounded-full border-2 border-current flex items-center justify-center">
+          <div className="w-3 h-3 bg-current/30 rounded-[1px]" />
+        </div>
+      );
+    case 'ticket':
+      return (
+        <div className="w-6 h-8 rounded border border-dashed border-current flex flex-col items-center justify-center p-1">
+          <div className="w-full h-0.5 border-b border-dashed border-current mb-1" />
+          <div className="w-3.5 h-3.5 bg-current/30 rounded-[1px]" />
+        </div>
+      );
+    case 'monitor':
+      return (
+        <div className="w-8 h-6 rounded border-2 border-current flex items-center justify-center relative">
+          <div className="w-4 h-2.5 bg-current/30 rounded-[1px]" />
+          <div className="w-2.5 h-1 bg-current absolute -bottom-1.5 rounded-b-[1px]" />
+        </div>
+      );
+    case 'clipboard':
+      return (
+        <div className="w-6 h-8 rounded border-2 border-current flex items-center justify-center relative">
+          <div className="w-3 h-1 bg-current rounded-t-[1px] absolute -top-1" />
+          <div className="w-3.5 h-3.5 bg-current/30 rounded-[1px]" />
+        </div>
+      );
+    default:
+      return null;
+  }
+}
+
+export default function QrGenerator() {
+  const [customizeTab, setCustomizeTab] = useState<CustomizeTab>('content');
+  const [contentType, setContentType] = useState<ContentType>('url');
+
+  // Content state
+  const [urlInput, setUrlInput] = useState('https://example.com');
+  const [wifiSsid, setWifiSsid] = useState('');
+  const [wifiPassword, setWifiPassword] = useState('');
+  const [wifiEncryption, setWifiEncryption] = useState<'WPA' | 'WEP' | 'nopass'>('WPA');
+  const [vcardFirst, setVcardFirst] = useState('');
+  const [vcardLast, setVcardLast] = useState('');
+  const [vcardMobile, setVcardMobile] = useState('');
+  const [vcardEmail, setVcardEmail] = useState('');
+  const [vcardOrg, setVcardOrg] = useState('');
+  const [vcardWeb, setVcardWeb] = useState('');
+  const [textInput, setTextInput] = useState('');
+
+  // Style state
+  const [fgColor, setFgColor] = useState('#18181b');
+  const [fgColor2, setFgColor2] = useState('#2563eb');
+  const [useGradient, setUseGradient] = useState(false);
+  const [gradientAngle, setGradientAngle] = useState(45);
+  const [bgColor, setBgColor] = useState('#ffffff');
+
+  const [customEyeColors, setCustomEyeColors] = useState(false);
+  const [eyeFrameColor, setEyeFrameColor] = useState('#18181b');
+  const [eyeBallColor, setEyeBallColor] = useState('#2563eb');
+
+  const [dotType, setDotType] = useState<DotType>('square');
+  const [cornerSquareType, setCornerSquareType] = useState<CornerSquareType>('square');
+  const [cornerDotType, setCornerDotType] = useState<CornerDotType>('square');
+  const [errorCorrectionLevel, setErrorCorrectionLevel] = useState<ErrorCorrectionLevel>('M');
+
+  // Frame state
+  const [frameType, setFrameType] = useState<string>('none');
+  const [frameText, setFrameText] = useState('SCAN ME');
+
+  // Logo state
+  const [logoBase64, setLogoBase64] = useState<string | null>(null);
+  const [logoScale, setLogoScale] = useState(0.16);
+  const [hideLogoBackground, setHideLogoBackground] = useState(true);
+
+  // Password lock state
+  const [password, setPassword] = useState('');
+  const [lockedUrl, setLockedUrl] = useState<string | null>(null);
+  const [isLocking, setIsLocking] = useState(false);
+  const [lockError, setLockError] = useState('');
+  const [copiedLocked, setCopiedLocked] = useState(false);
+
+  // Export state
+  const [exportSize, setExportSize] = useState<ExportResolution>('1024');
+  const [isExporting, setIsExporting] = useState(false);
+  const [copiedImage, setCopiedImage] = useState(false);
+
+  // Toast feedback
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = useCallback((message: string, tone: ToastTone = 'neutral') => {
+    setToast({ message, tone });
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+    }, 3200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  // Refs
+  const qrContainerRef = useRef<HTMLDivElement>(null);
+  const qrInstanceRef = useRef<QRCodeStyling | null>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
+
+  const rawPayload = useMemo(() => {
+    switch (contentType) {
+      case 'url': {
+        const trimmed = urlInput.trim();
+        if (!trimmed) return 'https://example.com';
+        return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+      }
+      case 'wifi': {
+        const ssid = escapeWifiField(wifiSsid.trim());
+        const pass = wifiEncryption !== 'nopass' ? escapeWifiField(wifiPassword) : '';
+        return `WIFI:S:${ssid};T:${wifiEncryption};P:${pass};H:false;;`;
+      }
+      case 'vcard': {
+        const fullName = `${vcardFirst.trim()} ${vcardLast.trim()}`.trim();
+        return [
+          'BEGIN:VCARD',
+          'VERSION:3.0',
+          `N:${vcardLast.trim()};${vcardFirst.trim()};;;`,
+          `FN:${fullName || 'Contact'}`,
+          vcardOrg.trim() ? `ORG:${vcardOrg.trim()}` : '',
+          vcardMobile.trim() ? `TEL;TYPE=CELL:${vcardMobile.trim()}` : '',
+          vcardEmail.trim() ? `EMAIL:${vcardEmail.trim()}` : '',
+          vcardWeb.trim() ? `URL:${vcardWeb.trim()}` : '',
+          'END:VCARD',
+        ]
+          .filter(Boolean)
+          .join('\n');
+      }
+      case 'text':
+      default:
+        return textInput || ' ';
+    }
+  }, [
+    contentType,
+    urlInput,
+    wifiSsid,
+    wifiPassword,
+    wifiEncryption,
+    vcardFirst,
+    vcardLast,
+    vcardOrg,
+    vcardMobile,
+    vcardEmail,
+    vcardWeb,
+    textInput,
+  ]);
+
+  const effectiveData = lockedUrl || rawPayload;
+
+  const buildQrOptions = useCallback(
+    (size: number, drawType: 'svg' | 'canvas'): Options => {
+      const dotsOptions: NonNullable<Options['dotsOptions']> = useGradient
+        ? {
+            type: dotType,
+            gradient: {
+              type: 'linear',
+              rotation: (gradientAngle * Math.PI) / 180,
+              colorStops: [
+                { offset: 0, color: fgColor },
+                { offset: 1, color: fgColor2 },
+              ],
+            },
+          }
+        : {
+            type: dotType,
+            color: fgColor,
+          };
+
+      const cornersSquareOptions: NonNullable<Options['cornersSquareOptions']> = {
+        type: cornerSquareType,
+        color: customEyeColors ? eyeFrameColor : fgColor,
+      };
+
+      const cornersDotOptions: NonNullable<Options['cornersDotOptions']> = {
+        type: cornerDotType,
+        color: customEyeColors ? eyeBallColor : fgColor,
+      };
+
+      return {
+        width: size,
+        height: size,
+        type: drawType,
+        data: effectiveData,
+        qrOptions: {
+          errorCorrectionLevel,
+        },
+        dotsOptions,
+        backgroundOptions: {
+          color: bgColor,
+        },
+        cornersSquareOptions,
+        cornersDotOptions,
+        imageOptions: {
+          hideBackgroundDots: hideLogoBackground,
+          imageSize: logoScale,
+          margin: 4,
+        },
+        image: logoBase64 || undefined,
+      };
+    },
+    [
+      useGradient,
+      dotType,
+      gradientAngle,
+      fgColor,
+      fgColor2,
+      cornerSquareType,
+      customEyeColors,
+      eyeFrameColor,
+      cornerDotType,
+      eyeBallColor,
+      effectiveData,
+      errorCorrectionLevel,
+      bgColor,
+      hideLogoBackground,
+      logoScale,
+      logoBase64,
+    ]
+  );
+
+  // Initialize QRCodeStyling once on client mount
+  useEffect(() => {
+    if (!qrContainerRef.current || qrInstanceRef.current) return;
+    const instance = new QRCodeStyling(buildQrOptions(210, 'svg'));
+    qrInstanceRef.current = instance;
+    qrContainerRef.current.innerHTML = '';
+    instance.append(qrContainerRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Debounced live QR update (80ms) so dragging color pickers & sliders stays smooth
+  useEffect(() => {
+    if (!qrInstanceRef.current) return;
+    const timer = setTimeout(() => {
+      qrInstanceRef.current?.update(buildQrOptions(210, 'svg'));
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [buildQrOptions]);
+
+  // Contrast computation
+  const minContrast = useMemo(() => {
+    const c1 = getContrastRatio(fgColor, bgColor);
+    const c2 = useGradient ? getContrastRatio(fgColor2, bgColor) : c1;
+    const eyeF = customEyeColors ? getContrastRatio(eyeFrameColor, bgColor) : c1;
+    const eyeB = customEyeColors ? getContrastRatio(eyeBallColor, bgColor) : c1;
+    return Math.min(c1, c2, eyeF, eyeB);
+  }, [fgColor, bgColor, useGradient, fgColor2, customEyeColors, eyeFrameColor, eyeBallColor]);
+
+  const isLowContrast = minContrast < 2.5;
+  const frameTextColor = useMemo(() => getReadableTextColor(fgColor), [fgColor]);
+  const bgContrastTextColor = useMemo(() => getReadableTextColor(bgColor), [bgColor]);
+
+  const handleUrlChange = (value: string) => {
+    setUrlInput(value);
+    if (lockedUrl) setLockedUrl(null);
+    if (lockError) setLockError('');
+  };
+
+  const handleContentTypeChange = (next: ContentType) => {
+    setContentType(next);
+    if (lockedUrl) setLockedUrl(null);
+    if (lockError) setLockError('');
+  };
+
+  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      showToast('Logo image must be under 2 MB.', 'error');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const result = event.target?.result;
+      if (typeof result === 'string') {
+        setLogoBase64(result);
+        setErrorCorrectionLevel('H');
+        showToast('Logo added. Error correction set to H (30%).', 'success');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleLockData = async () => {
+    const trimmed = urlInput.trim();
+    if (!trimmed) {
+      setLockError('Enter a URL first.');
+      return;
+    }
+    const formatted = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    try {
+      new URL(formatted);
+    } catch {
+      setLockError('Enter a valid URL.');
+      return;
+    }
+    if (!password.trim()) {
+      setLockError('Enter a password to lock this link.');
+      return;
+    }
+
+    setIsLocking(true);
+    setLockError('');
+
+    try {
+      const res = await fetch('/api/shorten', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: formatted, password: password.trim() }),
+      });
+      const resData: { entry?: { slug: string }; error?: string } = await res.json();
+      if (!res.ok || !resData.entry) {
+        throw new Error(resData.error || 'Could not lock link.');
+      }
+
+      const short = `${window.location.origin}/${resData.entry.slug}`;
+      setLockedUrl(short);
+      showToast('Password-protected link ready.', 'success');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Could not lock link.';
+      setLockError(message);
+      showToast(message, 'error');
+    } finally {
+      setIsLocking(false);
+    }
+  };
+
+  const handleCopyLockedUrl = async () => {
+    if (!lockedUrl) return;
+    try {
+      await navigator.clipboard.writeText(lockedUrl);
+      setCopiedLocked(true);
+      showToast('Locked link copied.', 'success');
+      setTimeout(() => setCopiedLocked(false), 2000);
+    } catch {
+      showToast('Could not copy to clipboard.', 'error');
+    }
+  };
+
+  const handleCopyImage = async () => {
+    const size = Number(exportSize);
+    setIsExporting(true);
+    try {
+      const exportQr = new QRCodeStyling(buildQrOptions(size, 'canvas'));
+      const raw = await exportQr.getRawData('png');
+      if (!(raw instanceof Blob)) {
+        throw new Error('Could not render PNG image.');
+      }
+      if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) {
+        throw new Error('Image clipboard is not supported in this browser.');
+      }
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': raw })]);
+      setCopiedImage(true);
+      showToast(`Copied ${size}px QR image to clipboard.`, 'success');
+      setTimeout(() => setCopiedImage(false), 2000);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to copy QR image.';
+      showToast(message, 'error');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleDownloadStandalone = async (format: 'png' | 'svg') => {
+    const size = format === 'svg' ? 1024 : Number(exportSize);
+    setIsExporting(true);
+    try {
+      const exportQr = new QRCodeStyling(
+        buildQrOptions(size, format === 'svg' ? 'svg' : 'canvas')
+      );
+      await exportQr.download({
+        name: `genqr-${format === 'svg' ? 'vector' : size}-${Date.now()}`,
+        extension: format,
+      });
+      showToast(
+        format === 'svg' ? 'Downloaded SVG file.' : `Downloaded ${size}px PNG.`,
+        'success'
+      );
+    } catch {
+      showToast(`Failed to download ${format.toUpperCase()}.`, 'error');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleDownloadFramed = async (format: 'png' | 'jpeg') => {
+    if (!frameRef.current) return;
+    setIsExporting(true);
+    try {
+      const dataUrl =
+        format === 'png'
+          ? await toPng(frameRef.current, { cacheBust: true, pixelRatio: 2.5 })
+          : await toJpeg(frameRef.current, {
+              cacheBust: true,
+              pixelRatio: 2.5,
+              quality: 0.96,
+              backgroundColor: '#ffffff',
+            });
+
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = `genqr-framed-${Date.now()}.${format}`;
+      a.click();
+      showToast(`Downloaded framed ${format.toUpperCase()}.`, 'success');
+    } catch {
+      showToast('Failed to export framed image.', 'error');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const inputClass =
+    'w-full rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-[#fafafa] dark:bg-[#09090b] px-3.5 py-2.5 text-sm text-[#18181b] dark:text-[#fafafa] placeholder:text-[#71717a] dark:placeholder:text-[#a1a1aa] focus:outline-none focus:ring-2 focus:ring-zinc-900/15 dark:focus:ring-white/20 transition-[box-shadow,border-color] duration-150';
+
+  const labelClass =
+    'block text-xs font-medium text-[#71717a] dark:text-[#a1a1aa] mb-1.5';
+
+  const renderFramedQr = () => {
+    const qrBox = (
+      <div
+        className="rounded-lg overflow-hidden p-2 flex items-center justify-center"
+        style={{ backgroundColor: bgColor }}
+      >
+        <div ref={qrContainerRef} className="leading-none" />
+      </div>
     );
+
+    if (frameType === 'none') {
+      return (
+        <div
+          className="rounded-2xl p-2 border border-black/[0.06] dark:border-white/[0.08]"
+          style={{ backgroundColor: bgColor }}
+        >
+          {qrBox}
+        </div>
+      );
+    }
+
+    if (frameType === 'bottom-solid' || frameType === 'bottom-tooltip') {
+      return (
+        <div className="relative flex flex-col items-center">
+          <div
+            className="rounded-[20px] overflow-hidden border-[4px] flex flex-col items-center"
+            style={{ borderColor: fgColor, backgroundColor: bgColor }}
+          >
+            <div className="p-2">{qrBox}</div>
+            <div
+              className="w-full py-2 px-4 text-center text-xs font-bold tracking-wider uppercase"
+              style={{ backgroundColor: fgColor, color: frameTextColor }}
+            >
+              {frameText || 'SCAN ME'}
+            </div>
+          </div>
+          {frameType === 'bottom-tooltip' && (
+            <div
+              className="w-3.5 h-3.5 rotate-45 -mt-2"
+              style={{ backgroundColor: fgColor }}
+            />
+          )}
+        </div>
+      );
+    }
+
+    if (frameType === 'top-solid' || frameType === 'top-tooltip') {
+      return (
+        <div className="relative flex flex-col items-center">
+          {frameType === 'top-tooltip' && (
+            <div
+              className="w-3.5 h-3.5 rotate-45 -mb-2 z-10"
+              style={{ backgroundColor: fgColor }}
+            />
+          )}
+          <div
+            className="rounded-[20px] overflow-hidden border-[4px] flex flex-col items-center"
+            style={{ borderColor: fgColor, backgroundColor: bgColor }}
+          >
+            <div
+              className="w-full py-2 px-4 text-center text-xs font-bold tracking-wider uppercase"
+              style={{ backgroundColor: fgColor, color: frameTextColor }}
+            >
+              {frameText || 'SCAN ME'}
+            </div>
+            <div className="p-2">{qrBox}</div>
+          </div>
+        </div>
+      );
+    }
+
+    if (frameType === 'polaroid') {
+      return (
+        <div className="rounded-xl bg-[#fafafa] border border-black/10 p-4 pb-6 flex flex-col items-center shadow-sm">
+          {qrBox}
+          <span className="mt-3 text-sm font-semibold text-[#18181b] tracking-wide">
+            {frameText || 'SCAN ME'}
+          </span>
+        </div>
+      );
+    }
+
+    if (frameType === 'phone') {
+      return (
+        <div className="rounded-[28px] bg-[#18181b] border-[6px] border-[#27272a] px-3.5 pt-7 pb-5 flex flex-col items-center relative">
+          <div className="w-14 h-1 rounded-full bg-[#3f3f46] absolute top-3" />
+          {qrBox}
+          <span className="mt-3 text-xs font-semibold tracking-wider uppercase text-white">
+            {frameText || 'SCAN ME'}
+          </span>
+          <div className="w-10 h-1 rounded-full bg-white/25 mt-3" />
+        </div>
+      );
+    }
+
+    if (frameType === 'badge') {
+      return (
+        <div
+          className="rounded-full p-7 border-[5px] flex flex-col items-center justify-center aspect-square"
+          style={{ borderColor: fgColor, backgroundColor: bgColor }}
+        >
+          {qrBox}
+          <span
+            className="mt-2 text-[11px] font-bold tracking-wider uppercase text-center max-w-[140px] truncate"
+            style={{ color: bgContrastTextColor }}
+          >
+            {frameText || 'SCAN ME'}
+          </span>
+        </div>
+      );
+    }
+
+    if (frameType === 'ticket') {
+      return (
+        <div
+          className="rounded-xl p-4 border-2 border-dashed flex flex-col items-center"
+          style={{ borderColor: fgColor, backgroundColor: bgColor }}
+        >
+          <div
+            className="w-full text-center text-[11px] font-bold tracking-wider uppercase pb-2.5 mb-2.5 border-b border-dashed"
+            style={{ borderColor: fgColor, color: bgContrastTextColor }}
+          >
+            {frameText || 'SCAN ME'}
+          </div>
+          {qrBox}
+        </div>
+      );
+    }
+
+    if (frameType === 'monitor') {
+      return (
+        <div className="flex flex-col items-center">
+          <div className="rounded-xl bg-[#e4e4e7] border-4 border-[#a1a1aa] p-3 pb-4 flex flex-col items-center">
+            {qrBox}
+            <span className="mt-2 text-[11px] font-bold tracking-wider uppercase text-[#18181b]">
+              {frameText || 'SCAN ME'}
+            </span>
+          </div>
+          <div className="w-10 h-4 bg-[#a1a1aa]" />
+          <div className="w-20 h-1.5 rounded-full bg-[#71717a]" />
+        </div>
+      );
+    }
+
+    // clipboard
+    return (
+      <div className="relative pt-3 flex flex-col items-center">
+        <div className="w-16 h-4 rounded-t-md bg-[#71717a] border border-[#52525b] absolute top-0 z-10" />
+        <div className="rounded-xl bg-[#e4e4e7] border-2 border-[#a1a1aa] p-4 pt-5 flex flex-col items-center">
+          {qrBox}
+          <span className="mt-2.5 text-[11px] font-bold tracking-wider uppercase text-[#18181b]">
+            {frameText || 'SCAN ME'}
+          </span>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-4">
+      <ToastBanner
+        message={toast?.message ?? null}
+        tone={toast?.tone}
+        onDismiss={() => setToast(null)}
+      />
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+        {/* Left: Segmented Studio Controls (7 cols) */}
+        <section className="lg:col-span-7 rounded-[20px] border border-black/[0.06] dark:border-white/[0.08] bg-white dark:bg-[#111114] p-5 sm:p-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 border-b border-black/[0.06] dark:border-white/[0.08]">
+            <h1 className="text-base font-semibold tracking-tight text-[#18181b] dark:text-[#fafafa]">
+              Create QR code
+            </h1>
+
+            <SegmentedControl<CustomizeTab>
+              value={customizeTab}
+              onChange={setCustomizeTab}
+              options={[
+                { value: 'content', label: 'Content', icon: <FileText className="w-3.5 h-3.5" /> },
+                { value: 'style', label: 'Style', icon: <Palette className="w-3.5 h-3.5" /> },
+                { value: 'frame', label: 'Frame', icon: <Frame className="w-3.5 h-3.5" /> },
+                { value: 'logo', label: 'Logo', icon: <ImageIcon className="w-3.5 h-3.5" /> },
+              ]}
+            />
+          </div>
+
+          <div className="pt-5">
+            {/* TAB 1: CONTENT */}
+            {customizeTab === 'content' && (
+              <div className="space-y-6">
+                <div>
+                  <span className={labelClass}>Type</span>
+                  <SegmentedControl<ContentType>
+                    value={contentType}
+                    onChange={handleContentTypeChange}
+                    className="w-full"
+                    options={[
+                      { value: 'url', label: 'Link', icon: <Link2 className="w-3.5 h-3.5" /> },
+                      { value: 'wifi', label: 'Wi-Fi', icon: <Wifi className="w-3.5 h-3.5" /> },
+                      { value: 'vcard', label: 'Contact', icon: <User className="w-3.5 h-3.5" /> },
+                      { value: 'text', label: 'Text', icon: <FileText className="w-3.5 h-3.5" /> },
+                    ]}
+                  />
+                </div>
+
+                {contentType === 'url' && (
+                  <div className="space-y-5">
+                    <div>
+                      <label htmlFor="qr-url-input" className={labelClass}>
+                        Website link
+                      </label>
+                      <input
+                        id="qr-url-input"
+                        type="text"
+                        className={inputClass}
+                        value={urlInput}
+                        onChange={(e) => handleUrlChange(e.target.value)}
+                        placeholder="https://example.com"
+                      />
+                    </div>
+
+                    <div className="pt-5 border-t border-black/[0.06] dark:border-white/[0.08] space-y-3">
+                      <div className="flex items-center justify-between">
+                        <label
+                          htmlFor="qr-lock-password"
+                          className="flex items-center gap-1.5 text-xs font-medium text-[#18181b] dark:text-[#fafafa]"
+                        >
+                          <Lock className="w-3.5 h-3.5 text-[#71717a] dark:text-[#a1a1aa]" />
+                          Password (optional)
+                        </label>
+                        {lockedUrl && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLockedUrl(null);
+                              setLockError('');
+                              showToast('Link lock removed.', 'neutral');
+                            }}
+                            className="inline-flex items-center gap-1 text-xs font-medium text-[#71717a] hover:text-[#18181b] dark:text-[#a1a1aa] dark:hover:text-[#fafafa] active:scale-[0.98] transition-[transform,color] duration-150 cursor-pointer"
+                          >
+                            <Unlock className="w-3 h-3" />
+                            Unlock
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row gap-2.5">
+                        <input
+                          id="qr-lock-password"
+                          type="password"
+                          className={inputClass}
+                          value={password}
+                          onChange={(e) => {
+                            setPassword(e.target.value);
+                            if (lockError) setLockError('');
+                          }}
+                          placeholder="Require a password to open"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleLockData}
+                          disabled={isLocking || !password.trim() || !urlInput.trim() || lockedUrl !== null}
+                          className="shrink-0 px-4 py-2.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-[#fafafa] hover:bg-black/[0.04] dark:bg-[#09090b] dark:hover:bg-white/[0.06] text-xs font-medium text-[#18181b] dark:text-[#fafafa] disabled:opacity-40 disabled:pointer-events-none active:scale-[0.98] transition-[transform,background-color] duration-150 cursor-pointer"
+                        >
+                          {isLocking ? 'Locking...' : lockedUrl ? 'Locked' : 'Lock link'}
+                        </button>
+                      </div>
+
+                      {lockError && (
+                        <p className="text-xs text-red-600 dark:text-red-400">{lockError}</p>
+                      )}
+
+                      {lockedUrl && (
+                        <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-600/20 bg-emerald-500/[0.06] px-3.5 py-2.5 text-xs">
+                          <div className="min-w-0">
+                            <span className="text-[#71717a] dark:text-[#a1a1aa] block text-[11px]">
+                              Protected link
+                            </span>
+                            <span className="font-mono text-[#18181b] dark:text-[#fafafa] truncate block">
+                              {lockedUrl}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleCopyLockedUrl}
+                            className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-black/[0.08] dark:border-white/[0.1] bg-white dark:bg-[#111114] text-xs font-medium text-[#18181b] dark:text-[#fafafa] active:scale-[0.98] transition-[transform,background-color] duration-150 cursor-pointer"
+                          >
+                            {copiedLocked ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                            {copiedLocked ? 'Copied' : 'Copy'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {contentType === 'wifi' && (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label htmlFor="wifi-ssid" className={labelClass}>
+                          Network name
+                        </label>
+                        <input
+                          id="wifi-ssid"
+                          type="text"
+                          className={inputClass}
+                          value={wifiSsid}
+                          onChange={(e) => setWifiSsid(e.target.value)}
+                          placeholder="Office_WiFi"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="wifi-pass" className={labelClass}>
+                          Password
+                        </label>
+                        <input
+                          id="wifi-pass"
+                          type="password"
+                          className={inputClass}
+                          value={wifiPassword}
+                          onChange={(e) => setWifiPassword(e.target.value)}
+                          placeholder="Network password"
+                          disabled={wifiEncryption === 'nopass'}
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <span className={labelClass}>Security</span>
+                      <SegmentedControl<'WPA' | 'WEP' | 'nopass'>
+                        value={wifiEncryption}
+                        onChange={setWifiEncryption}
+                        options={[
+                          { value: 'WPA', label: 'WPA / WPA2' },
+                          { value: 'WEP', label: 'WEP' },
+                          { value: 'nopass', label: 'No password' },
+                        ]}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {contentType === 'vcard' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label htmlFor="vcard-first" className={labelClass}>
+                        First name
+                      </label>
+                      <input
+                        id="vcard-first"
+                        type="text"
+                        className={inputClass}
+                        value={vcardFirst}
+                        onChange={(e) => setVcardFirst(e.target.value)}
+                        placeholder="Jane"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="vcard-last" className={labelClass}>
+                        Last name
+                      </label>
+                      <input
+                        id="vcard-last"
+                        type="text"
+                        className={inputClass}
+                        value={vcardLast}
+                        onChange={(e) => setVcardLast(e.target.value)}
+                        placeholder="Doe"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="vcard-mobile" className={labelClass}>
+                        Phone
+                      </label>
+                      <input
+                        id="vcard-mobile"
+                        type="tel"
+                        className={inputClass}
+                        value={vcardMobile}
+                        onChange={(e) => setVcardMobile(e.target.value)}
+                        placeholder="+1 555 0192"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="vcard-email" className={labelClass}>
+                        Email
+                      </label>
+                      <input
+                        id="vcard-email"
+                        type="email"
+                        className={inputClass}
+                        value={vcardEmail}
+                        onChange={(e) => setVcardEmail(e.target.value)}
+                        placeholder="jane@company.com"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="vcard-org" className={labelClass}>
+                        Organization
+                      </label>
+                      <input
+                        id="vcard-org"
+                        type="text"
+                        className={inputClass}
+                        value={vcardOrg}
+                        onChange={(e) => setVcardOrg(e.target.value)}
+                        placeholder="Acme Studio"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="vcard-web" className={labelClass}>
+                        Website
+                      </label>
+                      <input
+                        id="vcard-web"
+                        type="text"
+                        className={inputClass}
+                        value={vcardWeb}
+                        onChange={(e) => setVcardWeb(e.target.value)}
+                        placeholder="https://company.com"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {contentType === 'text' && (
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label htmlFor="qr-text-input" className="text-xs font-medium text-[#71717a] dark:text-[#a1a1aa]">
+                        Text
+                      </label>
+                      <span className="text-xs text-[#71717a] dark:text-[#a1a1aa] tabular-nums">
+                        {textInput.length} characters
+                      </span>
+                    </div>
+                    <textarea
+                      id="qr-text-input"
+                      rows={4}
+                      className={`${inputClass} resize-none`}
+                      value={textInput}
+                      onChange={(e) => setTextInput(e.target.value)}
+                      placeholder="Enter text to encode..."
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 2: STYLE */}
+            {customizeTab === 'style' && (
+              <div className="space-y-6">
+                {/* Color Presets */}
+                <div>
+                  <span className={labelClass}>Presets</span>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {COLOR_PRESETS.map((preset) => {
+                      const active =
+                        !useGradient &&
+                        fgColor.toLowerCase() === preset.fg &&
+                        bgColor.toLowerCase() === preset.bg;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => {
+                            setUseGradient(false);
+                            setFgColor(preset.fg);
+                            setBgColor(preset.bg);
+                          }}
+                          className={`flex items-center gap-2.5 px-3 py-2 rounded-xl border text-left text-xs font-medium active:scale-[0.98] transition-[transform,background-color,border-color,color] duration-150 cursor-pointer ${
+                            active
+                              ? 'border-[#18181b] dark:border-white bg-black/[0.04] dark:bg-white/[0.08] text-[#18181b] dark:text-[#fafafa]'
+                              : 'border-black/[0.06] dark:border-white/[0.08] hover:bg-black/[0.02] dark:hover:bg-white/[0.04] text-[#18181b] dark:text-[#fafafa]'
+                          }`}
+                        >
+                          <span
+                            className="w-5 h-5 rounded-md border border-black/15 dark:border-white/20 flex items-center justify-center shrink-0"
+                            style={{ backgroundColor: preset.bg }}
+                          >
+                            <span
+                              className="w-2.5 h-2.5 rounded-sm"
+                              style={{ backgroundColor: preset.fg }}
+                            />
+                          </span>
+                          <span className="truncate">{preset.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Custom Colors & Contrast */}
+                <div className="pt-5 border-t border-black/[0.06] dark:border-white/[0.08] space-y-4">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-[#18181b] dark:text-[#fafafa]">
+                      Colors
+                    </span>
+                    <span
+                      className={`text-xs font-medium tabular-nums ${
+                        isLowContrast
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-[#71717a] dark:text-[#a1a1aa]'
+                      }`}
+                    >
+                      Contrast {minContrast.toFixed(1)}:1
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label htmlFor="fg-color" className={labelClass}>
+                        {useGradient ? 'Color start' : 'QR color'}
+                      </label>
+                      <div className="flex items-center gap-2 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-[#fafafa] dark:bg-[#09090b] px-2.5 py-1.5">
+                        <input
+                          id="fg-color"
+                          type="color"
+                          value={fgColor}
+                          onChange={(e) => setFgColor(e.target.value)}
+                          className="w-7 h-7 rounded-md bg-transparent border-0 cursor-pointer shrink-0"
+                        />
+                        <input
+                          type="text"
+                          value={fgColor}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (/^#[0-9a-fA-F]{0,6}$/.test(val)) setFgColor(val);
+                          }}
+                          className="w-full bg-transparent text-xs font-mono tabular-nums uppercase text-[#18181b] dark:text-[#fafafa] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label htmlFor="bg-color" className={labelClass}>
+                        Background
+                      </label>
+                      <div className="flex items-center gap-2 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-[#fafafa] dark:bg-[#09090b] px-2.5 py-1.5">
+                        <input
+                          id="bg-color"
+                          type="color"
+                          value={bgColor}
+                          onChange={(e) => setBgColor(e.target.value)}
+                          className="w-7 h-7 rounded-md bg-transparent border-0 cursor-pointer shrink-0"
+                        />
+                        <input
+                          type="text"
+                          value={bgColor}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (/^#[0-9a-fA-F]{0,6}$/.test(val)) setBgColor(val);
+                          }}
+                          className="w-full bg-transparent text-xs font-mono tabular-nums uppercase text-[#18181b] dark:text-[#fafafa] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Gradient toggle */}
+                  <div className="space-y-3">
+                    <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={useGradient}
+                        onChange={(e) => setUseGradient(e.target.checked)}
+                        className="w-4 h-4 rounded accent-[#18181b] dark:accent-white"
+                      />
+                      <span className="text-xs font-medium text-[#18181b] dark:text-[#fafafa]">
+                        Two-color gradient
+                      </span>
+                    </label>
+
+                    {useGradient && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                        <div>
+                          <label htmlFor="fg-color-2" className={labelClass}>
+                            Color end
+                          </label>
+                          <div className="flex items-center gap-2 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-[#fafafa] dark:bg-[#09090b] px-2.5 py-1.5">
+                            <input
+                              id="fg-color-2"
+                              type="color"
+                              value={fgColor2}
+                              onChange={(e) => setFgColor2(e.target.value)}
+                              className="w-7 h-7 rounded-md bg-transparent border-0 cursor-pointer shrink-0"
+                            />
+                            <span className="text-xs font-mono tabular-nums uppercase text-[#18181b] dark:text-[#fafafa]">
+                              {fgColor2}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="flex items-center justify-between mb-1.5">
+                            <label htmlFor="gradient-angle" className="text-xs font-medium text-[#71717a] dark:text-[#a1a1aa]">
+                              Angle
+                            </label>
+                            <span className="text-xs font-mono tabular-nums text-[#18181b] dark:text-[#fafafa]">
+                              {gradientAngle}&deg;
+                            </span>
+                          </div>
+                          <input
+                            id="gradient-angle"
+                            type="range"
+                            min={0}
+                            max={360}
+                            value={gradientAngle}
+                            onChange={(e) => setGradientAngle(Number(e.target.value))}
+                            className="w-full h-1.5 bg-black/10 dark:bg-white/10 rounded-lg appearance-none cursor-pointer accent-[#18181b] dark:accent-white mt-2.5"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Custom corner colors */}
+                  <div className="space-y-3">
+                    <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={customEyeColors}
+                        onChange={(e) => setCustomEyeColors(e.target.checked)}
+                        className="w-4 h-4 rounded accent-[#18181b] dark:accent-white"
+                      />
+                      <span className="text-xs font-medium text-[#18181b] dark:text-[#fafafa]">
+                        Separate corner colors
+                      </span>
+                    </label>
+
+                    {customEyeColors && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                        <div>
+                          <label htmlFor="eye-frame-color" className={labelClass}>
+                            Corner frame
+                          </label>
+                          <div className="flex items-center gap-2 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-[#fafafa] dark:bg-[#09090b] px-2.5 py-1.5">
+                            <input
+                              id="eye-frame-color"
+                              type="color"
+                              value={eyeFrameColor}
+                              onChange={(e) => setEyeFrameColor(e.target.value)}
+                              className="w-7 h-7 rounded-md bg-transparent border-0 cursor-pointer shrink-0"
+                            />
+                            <span className="text-xs font-mono tabular-nums uppercase text-[#18181b] dark:text-[#fafafa]">
+                              {eyeFrameColor}
+                            </span>
+                          </div>
+                        </div>
+                        <div>
+                          <label htmlFor="eye-ball-color" className={labelClass}>
+                            Corner center
+                          </label>
+                          <div className="flex items-center gap-2 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-[#fafafa] dark:bg-[#09090b] px-2.5 py-1.5">
+                            <input
+                              id="eye-ball-color"
+                              type="color"
+                              value={eyeBallColor}
+                              onChange={(e) => setEyeBallColor(e.target.value)}
+                              className="w-7 h-7 rounded-md bg-transparent border-0 cursor-pointer shrink-0"
+                            />
+                            <span className="text-xs font-mono tabular-nums uppercase text-[#18181b] dark:text-[#fafafa]">
+                              {eyeBallColor}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Pattern & Corner style */}
+                <div className="pt-5 border-t border-black/[0.06] dark:border-white/[0.08] space-y-4">
+                  <div>
+                    <span className={labelClass}>Dot style</span>
+                    <div className="grid grid-cols-5 gap-2">
+                      {DOT_PATTERNS.map((pat) => {
+                        const active = dotType === pat.id;
+                        return (
+                          <button
+                            key={pat.id}
+                            type="button"
+                            onClick={() => setDotType(pat.id)}
+                            className={`px-2 py-2.5 rounded-xl border text-xs font-medium active:scale-[0.98] transition-[transform,background-color,border-color,color] duration-150 cursor-pointer ${
+                              active
+                                ? 'border-[#18181b] dark:border-white bg-black/[0.04] dark:bg-white/[0.08] text-[#18181b] dark:text-[#fafafa]'
+                                : 'border-black/[0.06] dark:border-white/[0.08] text-[#71717a] dark:text-[#a1a1aa] hover:text-[#18181b] dark:hover:text-[#fafafa]'
+                            }`}
+                          >
+                            {pat.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <span className={labelClass}>Corner frame</span>
+                      <div className="grid grid-cols-3 gap-2">
+                        {CORNER_FRAMES.map((cf) => {
+                          const active = cornerSquareType === cf.id;
+                          return (
+                            <button
+                              key={cf.id}
+                              type="button"
+                              onClick={() => setCornerSquareType(cf.id)}
+                              className={`py-2 px-2 rounded-xl border text-xs font-medium active:scale-[0.98] transition-[transform,background-color,border-color,color] duration-150 cursor-pointer ${
+                                active
+                                  ? 'border-[#18181b] dark:border-white bg-black/[0.04] dark:bg-white/[0.08] text-[#18181b] dark:text-[#fafafa]'
+                                  : 'border-black/[0.06] dark:border-white/[0.08] text-[#71717a] dark:text-[#a1a1aa] hover:text-[#18181b] dark:hover:text-[#fafafa]'
+                              }`}
+                            >
+                              {cf.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <span className={labelClass}>Corner center</span>
+                      <div className="grid grid-cols-2 gap-2">
+                        {CORNER_DOTS.map((cd) => {
+                          const active = cornerDotType === cd.id;
+                          return (
+                            <button
+                              key={cd.id}
+                              type="button"
+                              onClick={() => setCornerDotType(cd.id)}
+                              className={`py-2 px-2 rounded-xl border text-xs font-medium active:scale-[0.98] transition-[transform,background-color,border-color,color] duration-150 cursor-pointer ${
+                                active
+                                  ? 'border-[#18181b] dark:border-white bg-black/[0.04] dark:bg-white/[0.08] text-[#18181b] dark:text-[#fafafa]'
+                                  : 'border-black/[0.06] dark:border-white/[0.08] text-[#71717a] dark:text-[#a1a1aa] hover:text-[#18181b] dark:hover:text-[#fafafa]'
+                              }`}
+                            >
+                              {cd.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Error correction */}
+                <div className="pt-5 border-t border-black/[0.06] dark:border-white/[0.08]">
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-xs font-medium text-[#71717a] dark:text-[#a1a1aa]">
+                      Error correction
+                    </span>
+                    <span className="text-[11px] text-[#71717a] dark:text-[#a1a1aa]">
+                      {ERROR_LEVELS.find((l) => l.value === errorCorrectionLevel)?.hint}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-2">
+                    {ERROR_LEVELS.map((lvl) => {
+                      const active = errorCorrectionLevel === lvl.value;
+                      return (
+                        <button
+                          key={lvl.value}
+                          type="button"
+                          onClick={() => setErrorCorrectionLevel(lvl.value)}
+                          className={`py-2 px-2 rounded-xl border text-xs font-medium tabular-nums active:scale-[0.98] transition-[transform,background-color,border-color,color] duration-150 cursor-pointer ${
+                            active
+                              ? 'border-[#18181b] dark:border-white bg-black/[0.04] dark:bg-white/[0.08] text-[#18181b] dark:text-[#fafafa]'
+                              : 'border-black/[0.06] dark:border-white/[0.08] text-[#71717a] dark:text-[#a1a1aa] hover:text-[#18181b] dark:hover:text-[#fafafa]'
+                          }`}
+                        >
+                          {lvl.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 3: FRAME */}
+            {customizeTab === 'frame' && (
+              <div className="space-y-5">
+                <div>
+                  <span className={labelClass}>Frame style</span>
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+                    {FRAME_OPTIONS.map((frame) => {
+                      const active = frameType === frame.id;
+                      return (
+                        <button
+                          key={frame.id}
+                          type="button"
+                          onClick={() => setFrameType(frame.id)}
+                          className={`flex flex-col items-center justify-center gap-2 py-3 px-2 rounded-xl border active:scale-[0.98] transition-[transform,background-color,border-color,color] duration-150 cursor-pointer ${
+                            active
+                              ? 'border-[#18181b] dark:border-white bg-black/[0.04] dark:bg-white/[0.08] text-[#18181b] dark:text-[#fafafa]'
+                              : 'border-black/[0.06] dark:border-white/[0.08] text-[#71717a] dark:text-[#a1a1aa] hover:text-[#18181b] dark:hover:text-[#fafafa]'
+                          }`}
+                        >
+                          <FrameThumbnail id={frame.id} />
+                          <span className="text-[11px] font-medium">{frame.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {frameType !== 'none' && (
+                  <div className="pt-5 border-t border-black/[0.06] dark:border-white/[0.08]">
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label htmlFor="frame-label" className="text-xs font-medium text-[#71717a] dark:text-[#a1a1aa]">
+                        Frame label
+                      </label>
+                      <span className="text-xs text-[#71717a] dark:text-[#a1a1aa] tabular-nums">
+                        {frameText.length}/25
+                      </span>
+                    </div>
+                    <input
+                      id="frame-label"
+                      type="text"
+                      maxLength={25}
+                      value={frameText}
+                      onChange={(e) => setFrameText(e.target.value)}
+                      placeholder="SCAN ME"
+                      className={inputClass}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 4: LOGO */}
+            {customizeTab === 'logo' && (
+              <div className="space-y-5">
+                {!logoBase64 ? (
+                  <label className="flex flex-col items-center justify-center p-8 rounded-xl border border-dashed border-black/15 dark:border-white/15 hover:border-black/30 dark:hover:border-white/30 bg-[#fafafa] dark:bg-[#09090b] cursor-pointer transition-colors duration-150">
+                    <Upload className="w-5 h-5 text-[#71717a] dark:text-[#a1a1aa] mb-2" />
+                    <span className="text-sm font-medium text-[#18181b] dark:text-[#fafafa]">
+                      Upload center logo
+                    </span>
+                    <span className="text-xs text-[#71717a] dark:text-[#a1a1aa] mt-1">
+                      PNG, JPG, or SVG up to 2 MB
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleLogoUpload}
+                      className="hidden"
+                    />
+                  </label>
+                ) : (
+                  <div className="space-y-5">
+                    <div className="flex items-center justify-between p-2.5 rounded-2xl border border-black/[0.06] dark:border-white/[0.08] bg-[#fafafa] dark:bg-[#09090b]">
+                      <div className="flex items-center gap-3">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={logoBase64}
+                          alt="Uploaded logo"
+                          className="w-10 h-10 rounded-md object-contain bg-white border border-black/[0.06]"
+                        />
+                        <div>
+                          <p className="text-xs font-medium text-[#18181b] dark:text-[#fafafa]">
+                            Logo added
+                          </p>
+                          <p className="text-[11px] text-[#71717a] dark:text-[#a1a1aa]">
+                            Error correction set to H (<span className="tabular-nums">30%</span>)
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLogoBase64(null);
+                          showToast('Logo removed.', 'neutral');
+                        }}
+                        className="p-2 rounded-lg text-[#71717a] hover:text-red-600 dark:text-[#a1a1aa] dark:hover:text-red-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] active:scale-[0.98] transition-[transform,background-color,color] duration-150 cursor-pointer"
+                        aria-label="Remove logo"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label htmlFor="logo-scale" className="text-xs font-medium text-[#71717a] dark:text-[#a1a1aa]">
+                          Logo size
+                        </label>
+                        <span className="text-xs font-mono tabular-nums text-[#18181b] dark:text-[#fafafa]">
+                          {Math.round(logoScale * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        id="logo-scale"
+                        type="range"
+                        min={0.08}
+                        max={0.2}
+                        step={0.01}
+                        value={logoScale}
+                        onChange={(e) => setLogoScale(Number(e.target.value))}
+                        className="w-full h-1.5 bg-black/10 dark:bg-white/10 rounded-lg appearance-none cursor-pointer accent-[#18181b] dark:accent-white"
+                      />
+                      <p className="text-[11px] text-[#71717a] dark:text-[#a1a1aa] mt-1.5">
+                        Max <span className="tabular-nums">20%</span> so cameras can still scan it.
+                      </p>
+                    </div>
+
+                    <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={hideLogoBackground}
+                        onChange={(e) => setHideLogoBackground(e.target.checked)}
+                        className="w-4 h-4 rounded accent-[#18181b] dark:accent-white"
+                      />
+                      <span className="text-xs font-medium text-[#18181b] dark:text-[#fafafa]">
+                        Clear dots behind logo
+                      </span>
+                    </label>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Right: Sticky Preview & Export (5 cols) */}
+        <aside className="lg:col-span-5 lg:sticky lg:top-20 space-y-4">
+          <CardSpotlight className="rounded-[20px] p-3 bg-white dark:bg-[#111114]">
+            <div className="rounded-lg bg-[#fafafa] dark:bg-[#09090b] border border-black/[0.06] dark:border-white/[0.08] min-h-[300px] flex items-center justify-center p-6">
+              <div
+                ref={frameRef}
+                className="flex flex-col items-center justify-center p-2"
+              >
+                {renderFramedQr()}
+              </div>
+            </div>
+
+            {isLowContrast && (
+              <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/[0.08] px-3 py-2.5 flex items-start gap-2.5 text-xs">
+                <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <p className="text-[#18181b] dark:text-[#fafafa] leading-relaxed">
+                  Low contrast (<span className="tabular-nums font-medium">{minContrast.toFixed(1)}:1</span>).
+                  Darken the foreground or lighten the background so cameras can read it reliably.
+                </p>
+              </div>
+            )}
+
+            <div className="mt-4 pt-4 border-t border-black/[0.06] dark:border-white/[0.08] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[#71717a] dark:text-[#a1a1aa]">
+                  Image size
+                </span>
+                <SegmentedControl<ExportResolution>
+                  value={exportSize}
+                  onChange={setExportSize}
+                  options={[
+                    { value: '512', label: '512px' },
+                    { value: '1024', label: '1024px' },
+                    { value: '2048', label: '2048px' },
+                  ]}
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <ShimmerButton
+                  type="button"
+                  onClick={() => handleDownloadStandalone('png')}
+                  disabled={isExporting}
+                  className="w-full justify-center rounded-lg"
+                >
+                  <Download className="w-4 h-4" />
+                  Download PNG
+                </ShimmerButton>
+
+                <button
+                  type="button"
+                  onClick={handleCopyImage}
+                  disabled={isExporting}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-black/[0.08] dark:border-white/[0.1] bg-[#fafafa] hover:bg-black/[0.04] dark:bg-[#09090b] dark:hover:bg-white/[0.06] text-xs font-medium text-[#18181b] dark:text-[#fafafa] disabled:opacity-50 active:scale-[0.98] transition-[transform,background-color] duration-150 cursor-pointer"
+                >
+                  {copiedImage ? (
+                    <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <Copy className="w-4 h-4" />
+                  )}
+                  {copiedImage ? 'Copied' : 'Copy image'}
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleDownloadStandalone('svg')}
+                disabled={isExporting}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-black/[0.08] dark:border-white/[0.1] bg-transparent hover:bg-black/[0.03] dark:hover:bg-white/[0.04] text-xs font-medium text-[#18181b] dark:text-[#fafafa] disabled:opacity-50 active:scale-[0.98] transition-[transform,background-color] duration-150 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Download SVG
+              </button>
+
+              {frameType !== 'none' && (
+                <div className="pt-3 border-t border-black/[0.06] dark:border-white/[0.08] grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadFramed('png')}
+                    disabled={isExporting}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-black/[0.08] dark:border-white/[0.1] bg-[#fafafa] hover:bg-black/[0.04] dark:bg-[#09090b] dark:hover:bg-white/[0.06] text-xs font-medium text-[#18181b] dark:text-[#fafafa] disabled:opacity-50 active:scale-[0.98] transition-[transform,background-color] duration-150 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Framed PNG
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadFramed('jpeg')}
+                    disabled={isExporting}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-black/[0.08] dark:border-white/[0.1] bg-[#fafafa] hover:bg-black/[0.04] dark:bg-[#09090b] dark:hover:bg-white/[0.06] text-xs font-medium text-[#18181b] dark:text-[#fafafa] disabled:opacity-50 active:scale-[0.98] transition-[transform,background-color] duration-150 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Framed JPEG
+                  </button>
+                </div>
+              )}
+            </div>
+          </CardSpotlight>
+        </aside>
+      </div>
+    </div>
+  );
 }

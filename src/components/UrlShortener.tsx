@@ -1,159 +1,564 @@
 'use client';
 
-import { useState } from 'react';
-import { Copy, Check, Link as LinkIcon, AlertCircle } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  Link2,
+  Lock,
+  QrCode,
+  Trash2,
+} from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
+import {
+  CardSpotlight,
+  ShimmerButton,
+  ToastBanner,
+} from '@/components/ui/InsporaPrimitives';
+
+interface ShortLinkItem {
+  slug: string;
+  shortUrl: string;
+  originalUrl: string;
+  createdAt: string;
+  hasPassword?: boolean;
+}
+
+interface ToastState {
+  message: string;
+  tone: 'neutral' | 'success' | 'error';
+}
+
+const STORAGE_KEY = 'genqr-recent-links';
+const MAX_RECENT_LINKS = 10;
+
+function readStoredLinks(): ShortLinkItem[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is ShortLinkItem =>
+          typeof item === 'object' &&
+          item !== null &&
+          typeof (item as ShortLinkItem).slug === 'string' &&
+          typeof (item as ShortLinkItem).shortUrl === 'string' &&
+          typeof (item as ShortLinkItem).originalUrl === 'string' &&
+          typeof (item as ShortLinkItem).createdAt === 'string'
+      )
+      .slice(0, MAX_RECENT_LINKS);
+  } catch {
+    return [];
+  }
+}
+
+function persistLinks(links: ShortLinkItem[]) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(links.slice(0, MAX_RECENT_LINKS)));
+  } catch {
+    // Ignore storage errors in restricted contexts
+  }
+}
 
 export default function UrlShortener() {
-    const [url, setUrl] = useState('');
-    const [customSlug, setCustomSlug] = useState('');
-    const [password, setPassword] = useState('');
-    const [isLoading, setIsLoading] = useState(false);
-    const [error, setError] = useState('');
-    const [result, setResult] = useState<{ shortUrl: string; originalUrl: string } | null>(null);
-    const [copied, setCopied] = useState(false);
+  const [url, setUrl] = useState('');
+  const [customSlug, setCustomSlug] = useState('');
+  const [password, setPassword] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState('');
 
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setIsLoading(true);
-        setError('');
-        setResult(null);
+  const [host, setHost] = useState('genqr.app');
+  const [recentLinks, setRecentLinks] = useState<ShortLinkItem[]>([]);
+  const [activeResult, setActiveResult] = useState<ShortLinkItem | null>(null);
+  const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
+  const [copiedQr, setCopiedQr] = useState(false);
 
-        try {
-            const res = await fetch('/api/shorten', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    url,
-                    customSlug: customSlug || undefined,
-                    password: password || undefined
-                }),
-            });
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const qrWrapperRef = useRef<HTMLDivElement>(null);
 
-            const data = await res.json();
+  const showToast = useCallback(
+    (message: string, tone: ToastState['tone'] = 'neutral') => {
+      setToast({ message, tone });
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = setTimeout(() => {
+        setToast(null);
+      }, 3200);
+    },
+    []
+  );
 
-            if (!res.ok) {
-                throw new Error(data.error || 'Something went wrong');
-            }
-
-            // We expect the original domain to be the current window origin
-            const shortUrl = `${window.location.origin}/${data.entry.slug}`;
-            setResult({ shortUrl, originalUrl: data.entry.originalUrl });
-            setUrl('');
-            setCustomSlug('');
-            setPassword('');
-        } catch (err: any) {
-            setError(err.message);
-        } finally {
-            setIsLoading(false);
-        }
+  useEffect(() => {
+    setHost(window.location.host);
+    const stored = readStoredLinks();
+    if (stored.length > 0) {
+      setRecentLinks(stored);
+      setActiveResult(stored[0]);
+    }
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
+  }, []);
 
-    const copyToClipboard = () => {
-        if (result) {
-            navigator.clipboard.writeText(result.shortUrl);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 2000);
-        }
-    };
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedUrl = url.trim();
+    if (!trimmedUrl) return;
 
-    return (
-        <div className="space-y-6">
-            <div className="text-center mb-6">
-                <h2 className="text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-indigo-400">Shorten Your Links</h2>
-                <p className="text-slate-400 mt-2 text-sm">Create compact, secure links instantly.</p>
+    const normalizedUrl = /^https?:\/\//i.test(trimmedUrl)
+      ? trimmedUrl
+      : `https://${trimmedUrl}`;
+
+    setIsLoading(true);
+    setError('');
+
+    try {
+      const res = await fetch('/api/shorten', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: normalizedUrl,
+          customSlug: customSlug.trim() || undefined,
+          password: password.trim() || undefined,
+        }),
+      });
+
+      const data: {
+        entry?: { slug: string; originalUrl: string; createdAt: string };
+        error?: string;
+      } = await res.json();
+
+      if (!res.ok || !data.entry) {
+        throw new Error(data.error || 'Could not create short link.');
+      }
+
+      const shortUrl = `${window.location.origin}/${data.entry.slug}`;
+      const newItem: ShortLinkItem = {
+        slug: data.entry.slug,
+        shortUrl,
+        originalUrl: data.entry.originalUrl,
+        createdAt: data.entry.createdAt,
+        hasPassword: Boolean(password.trim()),
+      };
+
+      const nextLinks = [
+        newItem,
+        ...recentLinks.filter((item) => item.slug !== newItem.slug),
+      ].slice(0, MAX_RECENT_LINKS);
+
+      setRecentLinks(nextLinks);
+      persistLinks(nextLinks);
+      setActiveResult(newItem);
+
+      setUrl('');
+      setCustomSlug('');
+      setPassword('');
+      showToast('Short link created.', 'success');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Something went wrong.';
+      setError(message);
+      showToast(message, 'error');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleCopyUrl = async (item: ShortLinkItem) => {
+    try {
+      await navigator.clipboard.writeText(item.shortUrl);
+      setCopiedSlug(item.slug);
+      showToast('Link copied to clipboard.', 'success');
+      setTimeout(() => {
+        setCopiedSlug((prev) => (prev === item.slug ? null : prev));
+      }, 2000);
+    } catch {
+      showToast('Could not copy link.', 'error');
+    }
+  };
+
+  const handleRemoveRecent = (slug: string) => {
+    const next = recentLinks.filter((item) => item.slug !== slug);
+    setRecentLinks(next);
+    persistLinks(next);
+    if (activeResult?.slug === slug) {
+      setActiveResult(next[0] ?? null);
+    }
+    showToast('Removed from recent links.', 'neutral');
+  };
+
+  const renderSvgToPngBlob = async (): Promise<Blob> => {
+    const svgEl = qrWrapperRef.current?.querySelector('svg');
+    if (!svgEl) throw new Error('QR preview is not ready.');
+
+    const serializer = new XMLSerializer();
+    const svgString = serializer.serializeToString(svgEl);
+    const svgBlob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
+    const objectUrl = URL.createObjectURL(svgBlob);
+
+    try {
+      const img = new Image();
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error('Failed to render QR image.'));
+        img.src = objectUrl;
+      });
+
+      const size = 1024;
+      const padding = 64;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Canvas is unavailable.');
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, size, size);
+      ctx.drawImage(img, padding, padding, size - padding * 2, size - padding * 2);
+
+      return await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob((blob) => {
+          if (blob) resolve(blob);
+          else reject(new Error('Failed to create PNG image.'));
+        }, 'image/png');
+      });
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  };
+
+  const handleCopyQrImage = async () => {
+    try {
+      const blob = await renderSvgToPngBlob();
+      if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) {
+        throw new Error('Image clipboard is not supported in this browser.');
+      }
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      setCopiedQr(true);
+      showToast('QR image copied to clipboard.', 'success');
+      setTimeout(() => setCopiedQr(false), 2000);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to copy QR image.';
+      showToast(message, 'error');
+    }
+  };
+
+  const handleDownloadQrPng = async () => {
+    if (!activeResult) return;
+    try {
+      const blob = await renderSvgToPngBlob();
+      const urlObj = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = urlObj;
+      a.download = `genqr-${activeResult.slug}.png`;
+      a.click();
+      URL.revokeObjectURL(urlObj);
+      showToast('Downloaded QR PNG.', 'success');
+    } catch {
+      showToast('Failed to download PNG.', 'error');
+    }
+  };
+
+  const handleDownloadQrSvg = () => {
+    if (!activeResult) return;
+    const svgEl = qrWrapperRef.current?.querySelector('svg');
+    if (!svgEl) {
+      showToast('QR preview is not ready.', 'error');
+      return;
+    }
+    const serializer = new XMLSerializer();
+    const svgString = serializer.serializeToString(svgEl);
+    const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
+    const urlObj = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = urlObj;
+    a.download = `genqr-${activeResult.slug}.svg`;
+    a.click();
+    URL.revokeObjectURL(urlObj);
+    showToast('Downloaded QR SVG.', 'success');
+  };
+
+  const inputClass =
+    'w-full rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-[#fafafa] dark:bg-[#09090b] px-3.5 py-2.5 text-sm text-[#18181b] dark:text-[#fafafa] placeholder:text-[#71717a] dark:placeholder:text-[#a1a1aa] focus:outline-none focus:ring-2 focus:ring-zinc-900/15 dark:focus:ring-white/20 transition-[box-shadow,border-color] duration-150';
+
+  const labelClass =
+    'block text-xs font-medium text-[#71717a] dark:text-[#a1a1aa] mb-1.5';
+
+  return (
+    <div className="space-y-4">
+      <ToastBanner
+        message={toast?.message ?? null}
+        tone={toast?.tone}
+        onDismiss={() => setToast(null)}
+      />
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+        {/* Left: Create Short Link (7 cols) */}
+        <section className="lg:col-span-7 rounded-[20px] border border-black/[0.06] dark:border-white/[0.08] bg-white dark:bg-[#111114] p-5 sm:p-6">
+          <div className="pb-5 border-b border-black/[0.06] dark:border-white/[0.08]">
+            <h1 className="text-base font-semibold tracking-tight text-[#18181b] dark:text-[#fafafa]">
+              Shorten a link
+            </h1>
+          </div>
+
+          <form onSubmit={handleSubmit} className="pt-5 space-y-4">
+            <div>
+              <label htmlFor="shorten-url" className={labelClass}>
+                Long link
+              </label>
+              <div className="relative">
+                <Link2 className="w-4 h-4 text-[#71717a] dark:text-[#a1a1aa] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="shorten-url"
+                  type="text"
+                  required
+                  placeholder="https://example.com/long/path"
+                  className={`${inputClass} pl-10`}
+                  value={url}
+                  onChange={(e) => {
+                    setUrl(e.target.value);
+                    if (error) setError('');
+                  }}
+                />
+              </div>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4">
-                <div>
-                    <label className="block text-sm font-medium text-slate-300 mb-1">Destination URL</label>
-                    <div className="relative">
-                        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                            <LinkIcon className="h-5 w-5 text-slate-400" />
-                        </div>
-                        <input
-                            type="url"
-                            required
-                            placeholder="https://example.com/very/long/url"
-                            className="glass-input pl-10"
-                            value={url}
-                            onChange={(e) => setUrl(e.target.value)}
-                        />
+            <div>
+              <label htmlFor="custom-alias" className={labelClass}>
+                Custom ending (optional)
+              </label>
+              <div className="flex items-stretch rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-[#fafafa] dark:bg-[#09090b] overflow-hidden focus-within:ring-2 focus-within:ring-zinc-900/15 dark:focus-within:ring-white/20 transition-[box-shadow,border-color] duration-150">
+                <span className="px-3.5 py-2.5 text-xs font-mono text-[#71717a] dark:text-[#a1a1aa] bg-black/[0.03] dark:bg-white/[0.04] border-r border-black/[0.06] dark:border-white/[0.08] flex items-center shrink-0">
+                  {host}/
+                </span>
+                <input
+                  id="custom-alias"
+                  type="text"
+                  placeholder="my-link"
+                  className="w-full bg-transparent px-3.5 py-2.5 text-sm text-[#18181b] dark:text-[#fafafa] placeholder:text-[#71717a] dark:placeholder:text-[#a1a1aa] focus:outline-none"
+                  value={customSlug}
+                  onChange={(e) => {
+                    setCustomSlug(e.target.value);
+                    if (error) setError('');
+                  }}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="link-password" className={labelClass}>
+                Password (optional)
+              </label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-[#71717a] dark:text-[#a1a1aa] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="link-password"
+                  type="password"
+                  placeholder="Require a password to open"
+                  className={`${inputClass} pl-10`}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </div>
+            </div>
+
+            {error && (
+              <div className="rounded-xl border border-red-500/30 bg-red-500/[0.06] px-3.5 py-2.5 flex items-center gap-2 text-xs text-red-600 dark:text-red-400">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <div className="pt-2">
+              <ShimmerButton
+                type="submit"
+                disabled={isLoading || !url.trim()}
+                className="w-full justify-center"
+              >
+                {isLoading ? 'Creating link...' : 'Shorten link'}
+              </ShimmerButton>
+            </div>
+          </form>
+        </section>
+
+        {/* Right: Active Result + Recent Links (5 cols) */}
+        <aside className="lg:col-span-5 space-y-5">
+          {activeResult ? (
+            <CardSpotlight className="p-5 sm:p-6 bg-white dark:bg-[#111114] space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  {activeResult.hasPassword && (
+                    <div className="mb-1 inline-flex items-center gap-1 text-[11px] font-medium text-[#71717a] dark:text-[#a1a1aa]">
+                      <Lock className="w-3 h-3" />
+                      <span>Protected</span>
                     </div>
+                  )}
+                  <a
+                    href={activeResult.shortUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#18181b] dark:text-[#fafafa] hover:underline max-w-full"
+                  >
+                    <span className="truncate">{activeResult.shortUrl}</span>
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0 text-[#71717a] dark:text-[#a1a1aa]" />
+                  </a>
+                  <p className="text-xs text-[#71717a] dark:text-[#a1a1aa] truncate mt-0.5">
+                    {activeResult.originalUrl}
+                  </p>
                 </div>
-
-                <div>
-                    <div>
-                        <label className="block text-sm font-medium text-slate-300 mb-1">Custom Back-half (Optional)</label>
-                        <div className="flex items-center">
-                            <span className="glass px-4 py-3 rounded-l-xl text-slate-400 border-r-0 rounded-r-none">
-                                doma.in/
-                            </span>
-                            <input
-                                type="text"
-                                placeholder="my-custom-link"
-                                className="glass-input rounded-l-none border-l-0 focus:ring-0 focus:border-brand-500"
-                                value={customSlug}
-                                onChange={(e) => setCustomSlug(e.target.value)}
-                            />
-                        </div>
-                    </div>
-
-                    <div>
-                        <label className="block text-sm font-medium text-slate-300 mb-1">Password Protection (Optional)</label>
-                        <div className="relative">
-                            <input
-                                type="password"
-                                placeholder="Lock this link with a password"
-                                className="glass-input"
-                                value={password}
-                                onChange={(e) => setPassword(e.target.value)}
-                            />
-                        </div>
-                    </div>
-                </div>
-
-                {error && (
-                    <div className="p-3 bg-red-500/10 border border-red-500/50 rounded-lg flex items-center gap-2 text-red-400 text-sm">
-                        <AlertCircle className="w-4 h-4" />
-                        <span>{error}</span>
-                    </div>
-                )}
 
                 <button
-                    type="submit"
-                    disabled={isLoading || !url}
-                    className="glass-button-primary w-full flex justify-center py-3.5 mt-2"
+                  type="button"
+                  onClick={() => handleCopyUrl(activeResult)}
+                  className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-black/[0.08] dark:border-white/[0.1] bg-[#fafafa] hover:bg-black/[0.04] dark:bg-[#09090b] dark:hover:bg-white/[0.06] text-xs font-medium text-[#18181b] dark:text-[#fafafa] active:scale-[0.98] transition-[transform,background-color] duration-150 cursor-pointer"
                 >
-                    {isLoading ? 'Shortening...' : 'Generate Short URL'}
+                  {copiedSlug === activeResult.slug ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  {copiedSlug === activeResult.slug ? 'Copied' : 'Copy'}
                 </button>
-            </form>
+              </div>
 
-            {result && (
-                <div className="mt-8 p-6 glass-card border-green-500/30 bg-green-900/10 animate-in fade-in slide-in-from-bottom-4 duration-500">
-                    <div className="flex flex-col md:flex-row items-center gap-6 justify-between">
-                        <div className="flex-1 min-w-0 w-full">
-                            <p className="text-sm text-green-400 mb-1 font-medium">✨ Success! Your short link is ready.</p>
-                            <a href={result.shortUrl} target="_blank" rel="noopener noreferrer" className="text-xl font-bold text-white hover:text-blue-300 truncate block">
-                                {result.shortUrl}
-                            </a>
-                            <p className="text-xs text-slate-400 mt-2 truncate">Points to: {result.originalUrl}</p>
-
-                            <button
-                                onClick={copyToClipboard}
-                                className="mt-4 flex items-center gap-2 glass-button text-sm py-2 px-4"
-                            >
-                                {copied ? <Check className="w-4 h-4 text-green-400" /> : <Copy className="w-4 h-4" />}
-                                {copied ? 'Copied to Clipboard' : 'Copy'}
-                            </button>
-                        </div>
-
-                        <div className="p-3 bg-white rounded-xl shadow-lg shrink-0">
-                            <QRCodeSVG value={result.shortUrl} size={90} level="M" />
-                        </div>
-                    </div>
+              <div className="pt-4 border-t border-black/[0.06] dark:border-white/[0.08] flex flex-col sm:flex-row items-center gap-4">
+                <div
+                  ref={qrWrapperRef}
+                  className="p-3 rounded-xl bg-white border border-black/[0.06] shrink-0"
+                >
+                  <QRCodeSVG
+                    value={activeResult.shortUrl}
+                    size={112}
+                    level="M"
+                    bgColor="#ffffff"
+                    fgColor="#18181b"
+                  />
                 </div>
-            )}
-        </div>
-    );
+
+                <div className="w-full space-y-2">
+                  <button
+                    type="button"
+                    onClick={handleCopyQrImage}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-black/[0.08] dark:border-white/[0.1] bg-[#fafafa] hover:bg-black/[0.04] dark:bg-[#09090b] dark:hover:bg-white/[0.06] text-xs font-medium text-[#18181b] dark:text-[#fafafa] active:scale-[0.98] transition-[transform,background-color] duration-150 cursor-pointer"
+                  >
+                    {copiedQr ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    {copiedQr ? 'Copied QR' : 'Copy QR'}
+                  </button>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={handleDownloadQrPng}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-black/[0.08] dark:border-white/[0.1] bg-[#fafafa] hover:bg-black/[0.04] dark:bg-[#09090b] dark:hover:bg-white/[0.06] text-xs font-medium text-[#18181b] dark:text-[#fafafa] active:scale-[0.98] transition-[transform,background-color] duration-150 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Download PNG
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDownloadQrSvg}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-black/[0.08] dark:border-white/[0.1] bg-[#fafafa] hover:bg-black/[0.04] dark:bg-[#09090b] dark:hover:bg-white/[0.06] text-xs font-medium text-[#18181b] dark:text-[#fafafa] active:scale-[0.98] transition-[transform,background-color] duration-150 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Download SVG
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </CardSpotlight>
+          ) : (
+            <div className="rounded-[20px] border border-black/[0.06] dark:border-white/[0.08] bg-white dark:bg-[#111114] p-6 text-center">
+              <QrCode className="w-5 h-5 text-[#71717a] dark:text-[#a1a1aa] mx-auto mb-2" />
+              <p className="text-sm font-medium text-[#18181b] dark:text-[#fafafa]">
+                No short link yet
+              </p>
+              <p className="text-xs text-[#71717a] dark:text-[#a1a1aa] mt-1">
+                Create a short link to copy it or download its QR code.
+              </p>
+            </div>
+          )}
+
+          {/* Recent Links */}
+          {recentLinks.length > 0 && (
+            <section className="rounded-[20px] border border-black/[0.06] dark:border-white/[0.08] bg-white dark:bg-[#111114] overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between">
+                <h2 className="text-xs font-semibold text-[#18181b] dark:text-[#fafafa]">
+                  Recent links
+                </h2>
+                <span className="text-xs text-[#71717a] dark:text-[#a1a1aa] tabular-nums">
+                  {recentLinks.length} / {MAX_RECENT_LINKS}
+                </span>
+              </div>
+
+              <ul className="divide-y divide-black/[0.06] dark:divide-white/[0.08]">
+                {recentLinks.map((item) => {
+                  const isSelected = activeResult?.slug === item.slug;
+                  return (
+                    <li
+                      key={item.slug}
+                      className={`px-5 py-3 flex items-center justify-between gap-3 transition-colors duration-150 ${
+                        isSelected
+                          ? 'bg-black/[0.02] dark:bg-white/[0.03]'
+                          : 'hover:bg-black/[0.015] dark:hover:bg-white/[0.02]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setActiveResult(item)}
+                        className="min-w-0 flex-1 text-left cursor-pointer"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-semibold text-[#18181b] dark:text-[#fafafa] truncate">
+                            /{item.slug}
+                          </span>
+                          {item.hasPassword && (
+                            <Lock className="w-3 h-3 text-[#71717a] dark:text-[#a1a1aa] shrink-0" />
+                          )}
+                        </div>
+                        <p className="text-[11px] text-[#71717a] dark:text-[#a1a1aa] truncate mt-0.5">
+                          {item.originalUrl}
+                        </p>
+                      </button>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleCopyUrl(item)}
+                          className="p-2 rounded-lg text-[#71717a] hover:text-[#18181b] dark:text-[#a1a1aa] dark:hover:text-[#fafafa] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] active:scale-[0.98] transition-[transform,background-color,color] duration-150 cursor-pointer"
+                          aria-label={`Copy ${item.shortUrl}`}
+                        >
+                          {copiedSlug === item.slug ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveRecent(item.slug)}
+                          className="p-2 rounded-lg text-[#71717a] hover:text-red-600 dark:text-[#a1a1aa] dark:hover:text-red-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] active:scale-[0.98] transition-[transform,background-color,color] duration-150 cursor-pointer"
+                          aria-label={`Remove ${item.slug}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+        </aside>
+      </div>
+    </div>
+  );
 }

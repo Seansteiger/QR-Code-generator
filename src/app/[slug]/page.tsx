@@ -1,5 +1,6 @@
 import { redirect, notFound } from 'next/navigation';
 import { getUrlBySlug, incrementClick } from '@/lib/db';
+import { isSafeHttpUrl } from '@/lib/url';
 import PasswordPrompt from '@/components/PasswordPrompt';
 
 export default async function SlugPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -11,18 +12,19 @@ export default async function SlugPage({ params }: { params: Promise<{ slug: str
 
     const urlEntry = getUrlBySlug(slug);
 
-    if (!urlEntry) {
+    if (!urlEntry || !isSafeHttpUrl(urlEntry.originalUrl)) {
         notFound();
     }
 
-    // If password protected, show the prompt UI client
     if (urlEntry.passwordHash) {
         return <PasswordPrompt slug={slug} />;
     }
 
-    // Increment clicks in DB synchronously before redirect
-    incrementClick(slug);
+    try {
+        incrementClick(slug);
+    } catch (error) {
+        console.error('Failed to increment click count:', error);
+    }
 
-    // Redirect to original URL since public
     redirect(urlEntry.originalUrl);
 }

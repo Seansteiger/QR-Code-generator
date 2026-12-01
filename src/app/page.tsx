@@ -1,78 +1,108 @@
 'use client';
 
-import { useState } from 'react';
-import { LinkIcon, QrCode } from 'lucide-react';
-import UrlShortener from '@/components/UrlShortener';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import dynamic from 'next/dynamic';
+import { SiteHeader } from '@/components/ui/InsporaPrimitives';
 import QrGenerator from '@/components/QrGenerator';
+import UrlShortener from '@/components/UrlShortener';
+
+const VoxelQrStudio = dynamic(() => import('@/components/VoxelQrStudio'), {
+  ssr: false,
+  loading: () => (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="lg:col-span-7 rounded-[20px] border border-black/[0.06] dark:border-white/[0.08] bg-[#fafafa] dark:bg-[#111114] h-[540px] flex items-center justify-center">
+        <div className="flex flex-col items-center gap-3 text-xs text-[#71717a] dark:text-[#a1a1aa]">
+          <div className="size-6 rounded-full border-2 border-black/15 dark:border-white/15 border-t-[#18181b] dark:border-t-white animate-spin" />
+          <span>Loading 3D studio...</span>
+        </div>
+      </div>
+      <div className="lg:col-span-5 rounded-[20px] border border-black/[0.06] dark:border-white/[0.08] bg-[#fafafa] dark:bg-[#111114] h-[540px] animate-pulse" />
+    </div>
+  ),
+});
+
+type ActiveTab = 'qr' | '3d' | 'shorten';
+type Theme = 'light' | 'dark';
+
+const THEME_STORAGE_KEY = 'genqr-theme';
+const THEME_EVENT = 'genqr-theme-change';
+
+function getClientThemeSnapshot(): Theme {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === 'light' || saved === 'dark') return saved;
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  } catch {
+    return 'light';
+  }
+}
+
+function getServerThemeSnapshot(): Theme {
+  return 'light';
+}
+
+function subscribeToTheme(callback: () => void): () => void {
+  const media = window.matchMedia('(prefers-color-scheme: dark)');
+  const onMediaChange = () => callback();
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === THEME_STORAGE_KEY) callback();
+  };
+  const onCustom = () => callback();
+
+  media.addEventListener('change', onMediaChange);
+  window.addEventListener('storage', onStorage);
+  window.addEventListener(THEME_EVENT, onCustom);
+
+  return () => {
+    media.removeEventListener('change', onMediaChange);
+    window.removeEventListener('storage', onStorage);
+    window.removeEventListener(THEME_EVENT, onCustom);
+  };
+}
 
 export default function Home() {
-  const [activeTab, setActiveTab] = useState<'url' | 'qr'>('url');
+  const [activeTab, setActiveTab] = useState<ActiveTab>('qr');
+  const theme = useSyncExternalStore(
+    subscribeToTheme,
+    getClientThemeSnapshot,
+    getServerThemeSnapshot
+  );
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+  }, [theme]);
+
+  const handleToggleTheme = () => {
+    const next: Theme = theme === 'dark' ? 'light' : 'dark';
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
+    window.dispatchEvent(new Event(THEME_EVENT));
+  };
 
   return (
-    <main className="min-h-screen py-12 px-4 sm:px-6 lg:px-8 relative z-10 antialiased">
-      <div className="max-w-4xl mx-auto space-y-10">
+    <div className="min-h-screen flex flex-col bg-[#fafafa] text-[#18181b] dark:bg-[#09090b] dark:text-[#fafafa] transition-colors duration-150">
+      <SiteHeader
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+      />
 
-        {/* Header Section */}
-        <div className="text-center space-y-4 animate-in fade-in slide-in-from-top-6 duration-700">
-          <div className="inline-flex items-center justify-center p-3 rounded-2xl glass mb-2">
-            <QrCode className="w-8 h-8 text-blue-400" />
-            <LinkIcon className="w-6 h-6 text-indigo-400 -ml-2 translate-y-2 opacity-80" />
-          </div>
-          <h1 className="text-4xl md:text-5xl font-extrabold tracking-tight">
-            Connect & <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-indigo-500">Share</span>
-          </h1>
-          <p className="text-slate-400 text-lg max-w-xl mx-auto font-medium">
-            The ultimate premium toolkit for cutting long links down to size and generating scannable, customized QR codes instantly.
-          </p>
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-8">
+        {activeTab === 'qr' && <QrGenerator />}
+        {activeTab === '3d' && <VoxelQrStudio />}
+        {activeTab === 'shorten' && <UrlShortener />}
+      </main>
+
+      <footer className="border-t border-black/[0.06] dark:border-white/[0.08]">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between text-xs text-[#71717a] dark:text-[#a1a1aa]">
+          <span className="font-medium text-[#18181b] dark:text-[#fafafa]">GenQR</span>
+          <span className="tabular-nums">&copy; {new Date().getFullYear()}</span>
         </div>
-
-        {/* Glass Dashboard */}
-        <div className="glass-card overflow-hidden shadow-2xl animate-in zoom-in-95 duration-500 delay-150 fill-mode-both">
-
-          {/* Tabs */}
-          <div className="flex border-b border-white/10 bg-black/20 p-2 gap-2">
-            <button
-              onClick={() => setActiveTab('url')}
-              className={`flex-1 py-3 px-4 rounded-xl flex items-center justify-center gap-2 font-semibold transition-all duration-300 ${activeTab === 'url'
-                ? 'bg-blue-500/20 text-blue-300 shadow-inner'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
-                }`}
-            >
-              <LinkIcon className="w-4 h-4" />
-              URL Shortener
-            </button>
-            <button
-              onClick={() => setActiveTab('qr')}
-              className={`flex-1 py-3 px-4 rounded-xl flex items-center justify-center gap-2 font-semibold transition-all duration-300 ${activeTab === 'qr'
-                ? 'bg-purple-500/20 text-purple-300 shadow-inner'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
-                }`}
-            >
-              <QrCode className="w-4 h-4" />
-              QR Generator
-            </button>
-          </div>
-
-          {/* Active Content Body */}
-          <div className="p-6 sm:p-8 md:p-10 relative">
-            {activeTab === 'url' ? (
-              <div className="animate-in fade-in slide-in-from-left-4 duration-300">
-                <UrlShortener />
-              </div>
-            ) : (
-              <div className="animate-in fade-in slide-in-from-right-4 duration-300">
-                <QrGenerator />
-              </div>
-            )}
-          </div>
-
-        </div>
-
-        <div className="text-center text-sm text-slate-500 mt-10">
-          &copy; {new Date().getFullYear()} Premium Link Tools. Built with Next.js + Tailwind.
-        </div>
-
-      </div>
-    </main>
+      </footer>
+    </div>
   );
 }
