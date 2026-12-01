@@ -37,6 +37,7 @@ interface ShortLinkState {
   shortUrl: string;
   originalUrl: string;
   hasPassword: boolean;
+  label?: string;
 }
 
 interface ToastState {
@@ -76,8 +77,9 @@ export default function VoxelQrStudio() {
   const [autoRotate, setAutoRotate] = useState<boolean>(true);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
 
-  // Optional shortlink & password lock state
+  // Optional shortlink, scan tracking & password lock state
   const [showShortenPanel, setShowShortenPanel] = useState(false);
+  const [linkLabel, setLinkLabel] = useState('');
   const [customSlug, setCustomSlug] = useState('');
   const [linkPassword, setLinkPassword] = useState('');
   const [isShortening, setIsShortening] = useState(false);
@@ -158,26 +160,33 @@ export default function VoxelQrStudio() {
           url: normalizedUrl,
           customSlug: customSlug.trim() || undefined,
           password: linkPassword.trim() || undefined,
+          label: linkLabel.trim() || undefined,
+          source: '3d-qr',
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        showToast(data.error || 'Could not create short link.', 'error');
+        showToast(data.error || 'Could not create tracked link.', 'error');
         return;
       }
 
       const origin = typeof window !== 'undefined' ? window.location.origin : '';
-      const shortUrl = `${origin}/${data.entry.slug}`;
+      const shortUrl =
+        data.shortUrl && /^https?:\/\//i.test(data.shortUrl)
+          ? data.shortUrl
+          : `${origin}/${data.entry.slug}`;
       setShortLink({
         slug: data.entry.slug,
         shortUrl,
         originalUrl: normalizedUrl,
         hasPassword: Boolean(linkPassword.trim()),
+        label: linkLabel.trim() || undefined,
       });
+      setLinkLabel('');
       setCustomSlug('');
       setLinkPassword('');
       setShowShortenPanel(false);
-      showToast('Short link applied to 3D QR code.', 'success');
+      showToast('Tracked short link applied to 3D QR code.', 'success');
     } catch {
       showToast('Network error creating short link.', 'error');
     } finally {
@@ -309,9 +318,9 @@ export default function VoxelQrStudio() {
                       onClick={() => setShowShortenPanel((prev) => !prev)}
                       className="inline-flex items-center gap-1 text-[11px] font-medium text-[#71717a] dark:text-[#a1a1aa] hover:text-[#18181b] dark:hover:text-[#fafafa] transition-colors duration-150 cursor-pointer"
                     >
-                      <Lock className="size-3" />
+                      <Link2 className="size-3" />
                       <span>
-                        {showShortenPanel ? 'Hide link lock' : 'Shorten & lock'}
+                        {showShortenPanel ? 'Hide link options' : 'Track scans & lock'}
                       </span>
                     </button>
                   )}
@@ -370,6 +379,13 @@ export default function VoxelQrStudio() {
                     onSubmit={handleCreateShortLink}
                     className="pt-2 space-y-2.5"
                   >
+                    <input
+                      type="text"
+                      value={linkLabel}
+                      onChange={(e) => setLinkLabel(e.target.value)}
+                      placeholder="Label (optional, e.g. Storefront 3D)"
+                      className="w-full rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white dark:bg-[#18181b] px-3 py-2 text-xs text-[#18181b] dark:text-[#fafafa] placeholder:text-[#a1a1aa] focus:outline-none focus:ring-2 focus:ring-black/15 dark:focus:ring-white/20"
+                    />
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <input
                         type="text"
@@ -393,7 +409,7 @@ export default function VoxelQrStudio() {
                     >
                       <Link2 className="size-3.5" />
                       <span>
-                        {isShortening ? 'Creating link...' : 'Apply short link'}
+                        {isShortening ? 'Creating link...' : 'Track scans'}
                       </span>
                     </button>
                   </form>

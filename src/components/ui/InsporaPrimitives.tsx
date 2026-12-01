@@ -3,21 +3,23 @@
 import React, { useRef, useState } from 'react';
 import { Sun, Moon, X, CheckCircle2, AlertCircle, Info } from 'lucide-react';
 
+export type HeaderTab = 'qr' | '3d' | 'shorten' | 'analytics';
+
 export function SiteHeader({
   activeTab,
   onTabChange,
   theme,
   onToggleTheme,
 }: {
-  activeTab: 'qr' | '3d' | 'shorten';
-  onTabChange: (tab: 'qr' | '3d' | 'shorten') => void;
+  activeTab: HeaderTab;
+  onTabChange: (tab: HeaderTab) => void;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
 }) {
   return (
     <header className="sticky top-0 z-40 w-full border-b border-black/[0.06] dark:border-white/[0.08] bg-white/90 dark:bg-[#09090b]/90 backdrop-blur-md">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 h-16">
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-3 h-16">
           {/* Left: Geometric QR monogram + GenQR wordmark */}
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-black/[0.06] dark:border-white/[0.08] bg-[#fafafa] dark:bg-[#111114] text-[#18181b] dark:text-[#fafafa]">
@@ -47,13 +49,13 @@ export function SiteHeader({
           {/* Center: Floating pill switcher */}
           <nav
             aria-label="Mode"
-            className="inline-flex items-center rounded-full p-1 bg-[#f4f4f5] dark:bg-[#18181b] border border-black/[0.06] dark:border-white/[0.08]"
+            className="inline-flex max-w-full overflow-x-auto no-scrollbar items-center rounded-full p-1 bg-[#f4f4f5] dark:bg-[#18181b] border border-black/[0.06] dark:border-white/[0.08]"
           >
             <button
               type="button"
               onClick={() => onTabChange('qr')}
               aria-pressed={activeTab === 'qr'}
-              className={`px-3.5 sm:px-4 py-1.5 rounded-full text-xs sm:text-[13px] font-medium whitespace-nowrap transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)] active:scale-[0.98] cursor-pointer ${
+              className={`px-2.5 sm:px-3.5 py-1.5 rounded-full text-xs sm:text-[13px] font-medium whitespace-nowrap transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)] active:scale-[0.98] cursor-pointer ${
                 activeTab === 'qr'
                   ? 'bg-white dark:bg-[#27272a] text-[#18181b] dark:text-[#fafafa] shadow-xs'
                   : 'text-[#71717a] dark:text-[#a1a1aa] hover:text-[#18181b] dark:hover:text-[#fafafa]'
@@ -65,7 +67,7 @@ export function SiteHeader({
               type="button"
               onClick={() => onTabChange('3d')}
               aria-pressed={activeTab === '3d'}
-              className={`px-3.5 sm:px-4 py-1.5 rounded-full text-xs sm:text-[13px] font-medium whitespace-nowrap transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)] active:scale-[0.98] cursor-pointer ${
+              className={`px-2.5 sm:px-3.5 py-1.5 rounded-full text-xs sm:text-[13px] font-medium whitespace-nowrap transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)] active:scale-[0.98] cursor-pointer ${
                 activeTab === '3d'
                   ? 'bg-white dark:bg-[#27272a] text-[#18181b] dark:text-[#fafafa] shadow-xs'
                   : 'text-[#71717a] dark:text-[#a1a1aa] hover:text-[#18181b] dark:hover:text-[#fafafa]'
@@ -77,13 +79,25 @@ export function SiteHeader({
               type="button"
               onClick={() => onTabChange('shorten')}
               aria-pressed={activeTab === 'shorten'}
-              className={`px-3.5 sm:px-4 py-1.5 rounded-full text-xs sm:text-[13px] font-medium whitespace-nowrap transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)] active:scale-[0.98] cursor-pointer ${
+              className={`px-2.5 sm:px-3.5 py-1.5 rounded-full text-xs sm:text-[13px] font-medium whitespace-nowrap transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)] active:scale-[0.98] cursor-pointer ${
                 activeTab === 'shorten'
                   ? 'bg-white dark:bg-[#27272a] text-[#18181b] dark:text-[#fafafa] shadow-xs'
                   : 'text-[#71717a] dark:text-[#a1a1aa] hover:text-[#18181b] dark:hover:text-[#fafafa]'
               }`}
             >
               Short Links
+            </button>
+            <button
+              type="button"
+              onClick={() => onTabChange('analytics')}
+              aria-pressed={activeTab === 'analytics'}
+              className={`px-2.5 sm:px-3.5 py-1.5 rounded-full text-xs sm:text-[13px] font-medium whitespace-nowrap transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)] active:scale-[0.98] cursor-pointer ${
+                activeTab === 'analytics'
+                  ? 'bg-white dark:bg-[#27272a] text-[#18181b] dark:text-[#fafafa] shadow-xs'
+                  : 'text-[#71717a] dark:text-[#a1a1aa] hover:text-[#18181b] dark:hover:text-[#fafafa]'
+              }`}
+            >
+              Analytics
             </button>
           </nav>
 

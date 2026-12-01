@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import { SiteHeader } from '@/components/ui/InsporaPrimitives';
 import QrGenerator from '@/components/QrGenerator';
 import UrlShortener from '@/components/UrlShortener';
+import AnalyticsDashboard from '@/components/AnalyticsDashboard';
 
 const VoxelQrStudio = dynamic(() => import('@/components/VoxelQrStudio'), {
   ssr: false,
@@ -21,7 +22,7 @@ const VoxelQrStudio = dynamic(() => import('@/components/VoxelQrStudio'), {
   ),
 });
 
-type ActiveTab = 'qr' | '3d' | 'shorten';
+type ActiveTab = 'qr' | '3d' | 'shorten' | 'analytics';
 type Theme = 'light' | 'dark';
 
 const THEME_STORAGE_KEY = 'genqr-theme';
@@ -95,6 +96,7 @@ export default function Home() {
         {activeTab === 'qr' && <QrGenerator />}
         {activeTab === '3d' && <VoxelQrStudio />}
         {activeTab === 'shorten' && <UrlShortener />}
+        {activeTab === 'analytics' && <AnalyticsDashboard />}
       </main>
 
       <footer className="border-t border-black/[0.06] dark:border-white/[0.08]">

@@ -2,11 +2,16 @@
   "name": "qr-app",
   "version": "0.1.0",
   "private": true,
+  "bin": {
+    "cli-genqr": "./bin/cli.cjs",
+    "genqr": "./bin/cli.cjs"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "mcp": "node mcp/server.mjs"
   },
   "dependencies": {
     "@types/qrcode": "^1.5.6",

@@ -10,6 +10,7 @@ import QRCodeStyling, {
 } from 'qr-code-styling';
 import {
   AlertTriangle,
+  BarChart3,
   Check,
   Copy,
   Download,
@@ -265,12 +266,14 @@ export default function QrGenerator() {
   const [logoScale, setLogoScale] = useState(0.16);
   const [hideLogoBackground, setHideLogoBackground] = useState(true);
 
-  // Password lock state
+  // Scan tracking & optional password lock state
+  const [trackLabel, setTrackLabel] = useState('');
   const [password, setPassword] = useState('');
-  const [lockedUrl, setLockedUrl] = useState<string | null>(null);
-  const [isLocking, setIsLocking] = useState(false);
-  const [lockError, setLockError] = useState('');
-  const [copiedLocked, setCopiedLocked] = useState(false);
+  const [trackedUrl, setTrackedUrl] = useState<string | null>(null);
+  const [trackedHasPassword, setTrackedHasPassword] = useState(false);
+  const [isTrackingLink, setIsTrackingLink] = useState(false);
+  const [trackError, setTrackError] = useState('');
+  const [copiedTracked, setCopiedTracked] = useState(false);
 
   // Export state
   const [exportSize, setExportSize] = useState<ExportResolution>('1024');
@@ -347,7 +350,7 @@ export default function QrGenerator() {
     textInput,
   ]);
 
-  const effectiveData = lockedUrl || rawPayload;
+  const effectiveData = trackedUrl || rawPayload;
 
   const buildQrOptions = useCallback(
     (size: number, drawType: 'svg' | 'canvas'): Options => {
@@ -454,14 +457,20 @@ export default function QrGenerator() {
 
   const handleUrlChange = (value: string) => {
     setUrlInput(value);
-    if (lockedUrl) setLockedUrl(null);
-    if (lockError) setLockError('');
+    if (trackedUrl) {
+      setTrackedUrl(null);
+      setTrackedHasPassword(false);
+    }
+    if (trackError) setTrackError('');
   };
 
   const handleContentTypeChange = (next: ContentType) => {
     setContentType(next);
-    if (lockedUrl) setLockedUrl(null);
-    if (lockError) setLockError('');
+    if (trackedUrl) {
+      setTrackedUrl(null);
+      setTrackedHasPassword(false);
+    }
+    if (trackError) setTrackError('');
   };
 
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -484,57 +493,76 @@ export default function QrGenerator() {
     reader.readAsDataURL(file);
   };
 
-  const handleLockData = async () => {
+  const handleTrackLink = async () => {
     const trimmed = urlInput.trim();
     if (!trimmed) {
-      setLockError('Enter a URL first.');
+      setTrackError('Enter a URL first.');
       return;
     }
     const formatted = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
     try {
       new URL(formatted);
     } catch {
-      setLockError('Enter a valid URL.');
-      return;
-    }
-    if (!password.trim()) {
-      setLockError('Enter a password to lock this link.');
+      setTrackError('Enter a valid URL.');
       return;
     }
 
-    setIsLocking(true);
-    setLockError('');
+    const trimmedPassword = password.trim();
+    const trimmedLabel = trackLabel.trim();
+
+    setIsTrackingLink(true);
+    setTrackError('');
 
     try {
       const res = await fetch('/api/shorten', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: formatted, password: password.trim() }),
+        body: JSON.stringify({
+          url: formatted,
+          label: trimmedLabel || undefined,
+          password: trimmedPassword || undefined,
+          source: 'qr',
+        }),
       });
-      const resData: { entry?: { slug: string }; error?: string } = await res.json();
+      const resData: {
+        shortUrl?: string;
+        entry?: { slug: string };
+        error?: string;
+      } = await res.json();
       if (!res.ok || !resData.entry) {
-        throw new Error(resData.error || 'Could not lock link.');
+        throw new Error(resData.error || 'Could not create tracked link.');
       }
 
-      const short = `${window.location.origin}/${resData.entry.slug}`;
-      setLockedUrl(short);
-      showToast('Password-protected link ready.', 'success');
+      const short =
+        resData.shortUrl && /^https?:\/\//i.test(resData.shortUrl)
+          ? resData.shortUrl
+          : `${window.location.origin}/${resData.entry.slug}`;
+
+      setTrackedUrl(short);
+      setTrackedHasPassword(Boolean(trimmedPassword));
+      showToast(
+        trimmedPassword
+          ? 'Protected & tracked QR link ready.'
+          : 'Tracked dynamic QR link ready.',
+        'success'
+      );
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Could not lock link.';
-      setLockError(message);
+      const message =
+        err instanceof Error ? err.message : 'Could not create tracked link.';
+      setTrackError(message);
       showToast(message, 'error');
     } finally {
-      setIsLocking(false);
+      setIsTrackingLink(false);
     }
   };
 
-  const handleCopyLockedUrl = async () => {
-    if (!lockedUrl) return;
+  const handleCopyTrackedUrl = async () => {
+    if (!trackedUrl) return;
     try {
-      await navigator.clipboard.writeText(lockedUrl);
-      setCopiedLocked(true);
-      showToast('Locked link copied.', 'success');
-      setTimeout(() => setCopiedLocked(false), 2000);
+      await navigator.clipboard.writeText(trackedUrl);
+      setCopiedTracked(true);
+      showToast('Tracked link copied.', 'success');
+      setTimeout(() => setCopiedTracked(false), 2000);
     } catch {
       showToast('Could not copy to clipboard.', 'error');
     }
@@ -840,77 +868,109 @@ export default function QrGenerator() {
                     </div>
 
                     <div className="pt-5 border-t border-black/[0.06] dark:border-white/[0.08] space-y-3">
-                      <div className="flex items-center justify-between">
-                        <label
-                          htmlFor="qr-lock-password"
-                          className="flex items-center gap-1.5 text-xs font-medium text-[#18181b] dark:text-[#fafafa]"
-                        >
-                          <Lock className="w-3.5 h-3.5 text-[#71717a] dark:text-[#a1a1aa]" />
-                          Password (optional)
-                        </label>
-                        {lockedUrl && (
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 text-xs font-medium text-[#18181b] dark:text-[#fafafa]">
+                          <BarChart3 className="w-3.5 h-3.5 text-[#71717a] dark:text-[#a1a1aa]" />
+                          <span>Track scans &amp; dynamic link</span>
+                        </div>
+                        {trackedUrl && (
                           <button
                             type="button"
                             onClick={() => {
-                              setLockedUrl(null);
-                              setLockError('');
-                              showToast('Link lock removed.', 'neutral');
+                              setTrackedUrl(null);
+                              setTrackedHasPassword(false);
+                              setTrackError('');
+                              showToast('Reverted to direct link.', 'neutral');
                             }}
                             className="inline-flex items-center gap-1 text-xs font-medium text-[#71717a] hover:text-[#18181b] dark:text-[#a1a1aa] dark:hover:text-[#fafafa] active:scale-[0.98] transition-[transform,color] duration-150 cursor-pointer"
                           >
                             <Unlock className="w-3 h-3" />
-                            Unlock
+                            Revert to direct URL
                           </button>
                         )}
                       </div>
 
-                      <div className="flex flex-col sm:flex-row gap-2.5">
-                        <input
-                          id="qr-lock-password"
-                          type="password"
-                          className={inputClass}
-                          value={password}
-                          onChange={(e) => {
-                            setPassword(e.target.value);
-                            if (lockError) setLockError('');
-                          }}
-                          placeholder="Require a password to open"
-                        />
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label htmlFor="qr-track-label" className={labelClass}>
+                            Label (optional)
+                          </label>
+                          <input
+                            id="qr-track-label"
+                            type="text"
+                            className={inputClass}
+                            value={trackLabel}
+                            onChange={(e) => setTrackLabel(e.target.value)}
+                            placeholder="e.g. Packaging, Flyer"
+                            disabled={trackedUrl !== null}
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="qr-lock-password" className={labelClass}>
+                            Password (optional)
+                          </label>
+                          <input
+                            id="qr-lock-password"
+                            type="password"
+                            className={inputClass}
+                            value={password}
+                            onChange={(e) => {
+                              setPassword(e.target.value);
+                              if (trackError) setTrackError('');
+                            }}
+                            placeholder="Require password to open"
+                            disabled={trackedUrl !== null}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <p className="text-[11px] text-[#71717a] dark:text-[#a1a1aa]">
+                          Count scans and edit the destination later in Analytics.
+                        </p>
                         <button
                           type="button"
-                          onClick={handleLockData}
-                          disabled={isLocking || !password.trim() || !urlInput.trim() || lockedUrl !== null}
-                          className="shrink-0 px-4 py-2.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-[#fafafa] hover:bg-black/[0.04] dark:bg-[#09090b] dark:hover:bg-white/[0.06] text-xs font-medium text-[#18181b] dark:text-[#fafafa] disabled:opacity-40 disabled:pointer-events-none active:scale-[0.98] transition-[transform,background-color] duration-150 cursor-pointer"
+                          onClick={handleTrackLink}
+                          disabled={isTrackingLink || !urlInput.trim() || trackedUrl !== null}
+                          className="shrink-0 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-[#18181b] hover:bg-[#27272a] dark:bg-white dark:hover:bg-[#f4f4f5] text-xs font-medium text-white dark:text-[#09090b] disabled:opacity-40 disabled:pointer-events-none active:scale-[0.98] transition-[transform,background-color] duration-150 cursor-pointer"
                         >
-                          {isLocking ? 'Locking...' : lockedUrl ? 'Locked' : 'Lock link'}
+                          <BarChart3 className="w-3.5 h-3.5" />
+                          <span>
+                            {isTrackingLink
+                              ? 'Enabling...'
+                              : trackedUrl
+                              ? 'Tracking active'
+                              : 'Track scans'}
+                          </span>
                         </button>
                       </div>
 
-                      {lockError && (
-                        <p className="text-xs text-red-600 dark:text-red-400">{lockError}</p>
+                      {trackError && (
+                        <p className="text-xs text-red-600 dark:text-red-400">{trackError}</p>
                       )}
 
-                      {lockedUrl && (
+                      {trackedUrl && (
                         <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-600/20 bg-emerald-500/[0.06] px-3.5 py-2.5 text-xs">
                           <div className="min-w-0">
-                            <span className="text-[#71717a] dark:text-[#a1a1aa] block text-[11px]">
-                              Protected link
+                            <span className="inline-flex items-center gap-1 text-[#71717a] dark:text-[#a1a1aa] text-[11px]">
+                              {trackedHasPassword && <Lock className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />}
+                              {trackedHasPassword ? 'Protected & tracked link' : 'Tracked dynamic link'}
                             </span>
                             <span className="font-mono text-[#18181b] dark:text-[#fafafa] truncate block">
-                              {lockedUrl}
+                              {trackedUrl}
                             </span>
                           </div>
                           <button
                             type="button"
-                            onClick={handleCopyLockedUrl}
+                            onClick={handleCopyTrackedUrl}
                             className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-black/[0.08] dark:border-white/[0.1] bg-white dark:bg-[#111114] text-xs font-medium text-[#18181b] dark:text-[#fafafa] active:scale-[0.98] transition-[transform,background-color] duration-150 cursor-pointer"
                           >
-                            {copiedLocked ? (
+                            {copiedTracked ? (
                               <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                             ) : (
                               <Copy className="w-3.5 h-3.5" />
                             )}
-                            {copiedLocked ? 'Copied' : 'Copy'}
+                            {copiedTracked ? 'Copied' : 'Copy'}
                           </button>
                         </div>
                       )}
