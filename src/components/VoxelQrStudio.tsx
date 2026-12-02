@@ -2,14 +2,17 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   Copy,
+  Crosshair,
   Download,
   Image as ImageIcon,
   Link2,
   Lock,
   Unlock,
   Video,
+  X,
 } from 'lucide-react';
 import {
   CardSpotlight,
@@ -18,6 +21,8 @@ import {
   ToastBanner,
 } from '@/components/ui/InsporaPrimitives';
 import {
+  LiveScanStatus,
+  OpticalMode,
   VoxelBlockShape,
   VoxelQrCanvas,
   VoxelQrCanvasHandle,
@@ -47,11 +52,17 @@ interface ToastState {
 
 const CATEGORY_FILTERS: { id: CategoryFilter; label: string }[] = [
   { id: 'all', label: 'All' },
+  { id: 'diorama', label: 'Dioramas' },
   { id: 'scifi', label: 'Sci-Fi' },
   { id: 'nature', label: 'Nature' },
   { id: 'lifestyle', label: 'Lifestyle' },
   { id: 'retro', label: 'Retro' },
   { id: 'classic', label: 'Classic' },
+];
+
+const OPTICAL_MODES: { value: OpticalMode; label: string }[] = [
+  { value: 'diorama', label: '3D Relief Diorama' },
+  { value: 'anamorphic', label: 'True Anamorphic' },
 ];
 
 const BLOCK_SHAPES: { value: VoxelBlockShape; label: string }[] = [
@@ -67,14 +78,14 @@ export default function VoxelQrStudio() {
 
   // Core QR & 3D scene state
   const [websiteLink, setWebsiteLink] = useState('https://genqr.app');
-  const [themeId, setThemeId] = useState<string>('metropolis');
-  const [centerpieceId, setCenterpieceId] = useState<string>(
-    VOXEL_THEMES.metropolis.defaultCenterpiece
-  );
+  const [themeId, setThemeId] = useState<string>('kyoto-zen');
+  const [centerpieceId, setCenterpieceId] = useState<string>('none');
+  const [opticalMode, setOpticalMode] = useState<OpticalMode>('diorama');
   const [blockShape, setBlockShape] = useState<VoxelBlockShape>('cube');
-  const [voxelHeight, setVoxelHeight] = useState<number>(0.65);
+  const [depthScale, setDepthScale] = useState<number>(0.85);
   const [viewMode, setViewMode] = useState<VoxelViewMode>('iso');
-  const [autoRotate, setAutoRotate] = useState<boolean>(true);
+  const [showScanHud, setShowScanHud] = useState<boolean>(true);
+  const [autoRotate, setAutoRotate] = useState<boolean>(false);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
 
   // Optional shortlink, scan tracking & password lock state
@@ -87,13 +98,14 @@ export default function VoxelQrStudio() {
   const [copiedShortUrl, setCopiedShortUrl] = useState(false);
   const [isRecordingVideo, setIsRecordingVideo] = useState(false);
 
-  // Debounced values (100ms) passed to WebGL canvas
+  // Debounced values passed to WebGL canvas
   const rawQrText = shortLink ? shortLink.shortUrl : websiteLink;
   const [debouncedText, setDebouncedText] = useState(rawQrText);
-  const [debouncedHeight, setDebouncedHeight] = useState(voxelHeight);
+  const [debouncedDepthScale, setDebouncedDepthScale] = useState(depthScale);
 
-  // Toast feedback
+  // Toast & pre-export scan gate feedback
   const [toast, setToast] = useState<ToastState | null>(null);
+  const [scanGateWarning, setScanGateWarning] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showToast = useCallback(
@@ -122,12 +134,12 @@ export default function VoxelQrStudio() {
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      setDebouncedHeight(voxelHeight);
-    }, 100);
+      setDebouncedDepthScale(depthScale);
+    }, 80);
     return () => clearTimeout(timer);
-  }, [voxelHeight]);
+  }, [depthScale]);
 
-  const activeTheme = VOXEL_THEMES[themeId] ?? VOXEL_THEMES.metropolis;
+  const activeTheme = VOXEL_THEMES[themeId] ?? VOXEL_THEMES['kyoto-zen'];
 
   const filteredThemes = useMemo(() => {
     if (categoryFilter === 'all') return THEME_LIST;
@@ -137,6 +149,36 @@ export default function VoxelQrStudio() {
   const handleSelectWorld = (theme: VoxelTheme) => {
     setThemeId(theme.id);
     setCenterpieceId(theme.defaultCenterpiece);
+    setScanGateWarning(null);
+  };
+
+  const handleOpticalModeChange = (mode: OpticalMode) => {
+    setOpticalMode(mode);
+    setViewMode('iso');
+    setAutoRotate(false);
+    setScanGateWarning(null);
+  };
+
+  const handleScanStatusChange = useCallback((status: LiveScanStatus) => {
+    if (status.verified) {
+      setScanGateWarning(null);
+    }
+  }, []);
+
+  const handleDownload3dPng = async () => {
+    const handle = canvasRef.current;
+    if (!handle) return;
+
+    const status = handle.verifyCurrentFrame();
+    if (!status.verified) {
+      setScanGateWarning(
+        `Current angle is not scannable (${status.reason ?? 'outside scan lock'}). PNG exported anyway.`
+      );
+    } else {
+      setScanGateWarning(null);
+    }
+
+    await handle.exportSnapshot('png', 'current');
   };
 
   const handleCreateShortLink = async (e: React.FormEvent) => {
@@ -231,6 +273,40 @@ export default function VoxelQrStudio() {
         />
       )}
 
+      {scanGateWarning && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/[0.08] px-3.5 py-2.5 text-xs font-medium text-amber-800 dark:text-amber-300"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span className="truncate">{scanGateWarning}</span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('iso');
+                canvasRef.current?.snapToScanAngle();
+                setScanGateWarning(null);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 text-white px-2.5 py-1 text-[11px] font-medium hover:bg-amber-700 active:scale-[0.98] transition-[transform,background-color] duration-150 cursor-pointer"
+            >
+              <Crosshair className="size-3" />
+              <span>Snap to 3D Scan Angle</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setScanGateWarning(null)}
+              aria-label="Dismiss warning"
+              className="rounded-md p-0.5 opacity-70 hover:opacity-100 active:scale-[0.98] transition-[transform,opacity] duration-150 cursor-pointer"
+            >
+              <X className="size-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left column (7/12): 3D Stage + Export Bar */}
         <div className="lg:col-span-7">
@@ -242,11 +318,16 @@ export default function VoxelQrStudio() {
                 theme={activeTheme}
                 centerpieceId={centerpieceId}
                 blockShape={blockShape}
-                voxelHeight={debouncedHeight}
+                voxelHeight={0.65}
                 viewMode={viewMode}
                 autoRotate={autoRotate}
+                opticalMode={opticalMode}
+                depthScale={debouncedDepthScale}
+                showScanHud={showScanHud}
                 onViewModeChange={setViewMode}
                 onAutoRotateChange={setAutoRotate}
+                onShowScanHudChange={setShowScanHud}
+                onScanStatusChange={handleScanStatusChange}
                 onNotify={showToast}
               />
             </div>
@@ -257,7 +338,7 @@ export default function VoxelQrStudio() {
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => canvasRef.current?.exportSnapshot('png', 'iso')}
+                    onClick={handleDownload3dPng}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white dark:bg-[#18181b] px-3.5 py-2 text-xs font-medium text-[#18181b] dark:text-[#fafafa] hover:bg-[#f4f4f5] dark:hover:bg-[#27272a] transition-[transform,background-color] duration-150 active:scale-[0.98] cursor-pointer"
                   >
                     <Download className="size-3.5" />
@@ -484,8 +565,59 @@ export default function VoxelQrStudio() {
               </div>
             </div>
 
-            {/* Section 3: Centerpiece, Block shape, Block height */}
+            {/* Section 3: Optical Mode, 3D Depth / Relief, Block shape, Centerpiece */}
             <div className="p-5 space-y-4">
+              {/* Optical Mode Switcher */}
+              <div className="space-y-1.5">
+                <span className="block text-xs font-medium text-[#18181b] dark:text-[#fafafa]">
+                  3D Optical mode
+                </span>
+                <SegmentedControl
+                  options={OPTICAL_MODES}
+                  value={opticalMode}
+                  onChange={handleOpticalModeChange}
+                  className="w-full"
+                />
+              </div>
+
+              {/* 3D Depth / Relief slider */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label
+                    htmlFor="voxel-depth-scale"
+                    className="text-xs font-medium text-[#18181b] dark:text-[#fafafa]"
+                  >
+                    3D Depth / Relief
+                  </label>
+                  <span className="text-xs font-mono text-[#71717a] dark:text-[#a1a1aa] tabular-nums">
+                    {depthScale.toFixed(2)}x
+                  </span>
+                </div>
+                <input
+                  id="voxel-depth-scale"
+                  type="range"
+                  min={0.25}
+                  max={1.8}
+                  step={0.05}
+                  value={depthScale}
+                  onChange={(e) => setDepthScale(parseFloat(e.target.value))}
+                  className="w-full accent-[#18181b] dark:accent-white cursor-pointer"
+                />
+              </div>
+
+              {/* Block shape */}
+              <div className="space-y-1.5">
+                <span className="block text-xs font-medium text-[#18181b] dark:text-[#fafafa]">
+                  Block shape
+                </span>
+                <SegmentedControl
+                  options={BLOCK_SHAPES}
+                  value={blockShape}
+                  onChange={setBlockShape}
+                  className="w-full"
+                />
+              </div>
+
               {/* Centerpiece */}
               <div className="space-y-1.5">
                 <label
@@ -506,44 +638,6 @@ export default function VoxelQrStudio() {
                     </option>
                   ))}
                 </select>
-              </div>
-
-              {/* Block shape */}
-              <div className="space-y-1.5">
-                <span className="block text-xs font-medium text-[#18181b] dark:text-[#fafafa]">
-                  Block shape
-                </span>
-                <SegmentedControl
-                  options={BLOCK_SHAPES}
-                  value={blockShape}
-                  onChange={setBlockShape}
-                  className="w-full"
-                />
-              </div>
-
-              {/* Block height */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label
-                    htmlFor="voxel-block-height"
-                    className="text-xs font-medium text-[#18181b] dark:text-[#fafafa]"
-                  >
-                    Block height
-                  </label>
-                  <span className="text-xs font-mono text-[#71717a] dark:text-[#a1a1aa] tabular-nums">
-                    {voxelHeight.toFixed(2)}x
-                  </span>
-                </div>
-                <input
-                  id="voxel-block-height"
-                  type="range"
-                  min={0.3}
-                  max={1.2}
-                  step={0.05}
-                  value={voxelHeight}
-                  onChange={(e) => setVoxelHeight(parseFloat(e.target.value))}
-                  className="w-full accent-[#18181b] dark:accent-white cursor-pointer"
-                />
               </div>
             </div>
           </CardSpotlight>

@@ -1,9 +1,18 @@
 import QRCode from 'qrcode';
 
-export type ThemeCategory = 'scifi' | 'nature' | 'lifestyle' | 'retro' | 'classic';
+export type ThemeCategory =
+  | 'diorama'
+  | 'scifi'
+  | 'nature'
+  | 'lifestyle'
+  | 'retro'
+  | 'classic';
 
 export type SpecialMode =
   | 'none'
+  | 'kyoto-zen'
+  | 'aegean-cliffside'
+  | 'solarpunk-citadel'
   | 'metropolis'
   | 'sky-island'
   | 'dungeon'
@@ -42,6 +51,13 @@ export interface VoxelTheme {
   accentGlowColor: string;
 }
 
+export interface ModuleNeighbors {
+  up: boolean;
+  down: boolean;
+  left: boolean;
+  right: boolean;
+}
+
 export interface VoxelModule {
   row: number;
   col: number;
@@ -49,6 +65,10 @@ export interface VoxelModule {
   worldZ: number;
   isDark: boolean;
   isFinder: boolean;
+  isFinderCenter: boolean;
+  isFinderRing: boolean;
+  neighbors: ModuleNeighbors;
+  neighborCount: number;
   height: number;
   color: string;
 }
@@ -66,6 +86,60 @@ export interface GenerateVoxelQrOptions {
 }
 
 export const VOXEL_THEMES: Record<string, VoxelTheme> = {
+  'kyoto-zen': {
+    id: 'kyoto-zen',
+    name: 'Kyoto Zen Garden',
+    description:
+      'Charred kawara timber pavilions on raked mineral gravel beside a tranquil koi moat.',
+    category: 'diorama',
+    specialMode: 'kyoto-zen',
+    particleType: 'sakura',
+    defaultCenterpiece: 'none',
+    backgroundColor: '#e8e5de',
+    darkVoxelColor: '#141518',
+    lightVoxelColor: '#f7f6f2',
+    finderFrameColor: '#111215',
+    finderCenterColor: '#16171b',
+    pedestalColor: '#4a463f',
+    pedestalEdgeColor: '#2d2a26',
+    accentGlowColor: '#fbbf24',
+  },
+  'aegean-cliffside': {
+    id: 'aegean-cliffside',
+    name: 'Aegean Cliffside',
+    description:
+      'Whitewashed Cycladic terraces and deep cobalt roofs overlooking sunlit coastal waters.',
+    category: 'diorama',
+    specialMode: 'aegean-cliffside',
+    particleType: 'none',
+    defaultCenterpiece: 'none',
+    backgroundColor: '#dbeafe',
+    darkVoxelColor: '#0c1933',
+    lightVoxelColor: '#f8fafc',
+    finderFrameColor: '#091429',
+    finderCenterColor: '#0e1d3b',
+    pedestalColor: '#e2e8f0',
+    pedestalEdgeColor: '#94a3b8',
+    accentGlowColor: '#38bdf8',
+  },
+  'solarpunk-citadel': {
+    id: 'solarpunk-citadel',
+    name: 'Solarpunk Citadel',
+    description:
+      'Obsidian solar-tiled arcology blocks ringed by orbital sky-transit tracks on alabaster.',
+    category: 'diorama',
+    specialMode: 'solarpunk-citadel',
+    particleType: 'none',
+    defaultCenterpiece: 'none',
+    backgroundColor: '#0f172a',
+    darkVoxelColor: '#0e1318',
+    lightVoxelColor: '#f6f8fa',
+    finderFrameColor: '#0b0f14',
+    finderCenterColor: '#111820',
+    pedestalColor: '#1e293b',
+    pedestalEdgeColor: '#38bdf8',
+    accentGlowColor: '#22d3ee',
+  },
   metropolis: {
     id: 'metropolis',
     name: 'Cyber Metropolis',
@@ -296,20 +370,38 @@ function deterministicHash(row: number, col: number, seed = 1337): number {
   return (h >>> 0) / 4294967295;
 }
 
-function classifyFinder(row: number, col: number, size: number): { isFinder: boolean; isFinderCenter: boolean } {
+function classifyFinder(
+  row: number,
+  col: number,
+  size: number
+): { isFinder: boolean; isFinderCenter: boolean; isFinderRing: boolean } {
   const inTopLeft = row < 7 && col < 7;
   const inTopRight = row < 7 && col >= size - 7;
   const inBottomLeft = row >= size - 7 && col < 7;
 
   if (!inTopLeft && !inTopRight && !inBottomLeft) {
-    return { isFinder: false, isFinderCenter: false };
+    return { isFinder: false, isFinderCenter: false, isFinderRing: false };
   }
 
   const localRow = row >= size - 7 ? row - (size - 7) : row;
   const localCol = col >= size - 7 ? col - (size - 7) : col;
   const isFinderCenter = localRow >= 2 && localRow <= 4 && localCol >= 2 && localCol <= 4;
+  const isFinderRing =
+    localRow === 0 || localRow === 6 || localCol === 0 || localCol === 6;
 
-  return { isFinder: true, isFinderCenter };
+  return { isFinder: true, isFinderCenter, isFinderRing };
+}
+
+function clamp(val: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, val));
+}
+
+function isDioramaSpecialMode(mode: SpecialMode): boolean {
+  return (
+    mode === 'kyoto-zen' ||
+    mode === 'aegean-cliffside' ||
+    mode === 'solarpunk-citadel'
+  );
 }
 
 function computeDarkModuleHeight(
@@ -317,10 +409,21 @@ function computeDarkModuleHeight(
   col: number,
   size: number,
   isFinder: boolean,
+  isFinderRing: boolean,
+  neighborCount: number,
   theme: VoxelTheme,
   options: GenerateVoxelQrOptions
 ): number {
   if (isFinder) {
+    if (isDioramaSpecialMode(theme.specialMode)) {
+      if (isFinderRing) {
+        return 0.6;
+      }
+      return options.finderHeight !== undefined
+        ? clamp(options.finderHeight, 0.52, 0.72)
+        : 0.68;
+    }
+
     if (options.finderHeight !== undefined) {
       return options.finderHeight;
     }
@@ -344,8 +447,24 @@ function computeDarkModuleHeight(
   const n = deterministicHash(row, col);
   const center = (size - 1) / 2;
   const distFromCenter = Math.hypot(row - center, col - center) / Math.max(1, center);
+  const clusterBoost = neighborCount >= 3 ? 0.16 : neighborCount === 2 ? 0.05 : 0;
 
   switch (theme.specialMode) {
+    case 'kyoto-zen': {
+      // Sculpted pavilion roof ridges without self-occluding light cells at 24° tilt
+      const h = clamp(0.54 + n * 0.24 + clusterBoost, 0.52, 0.98);
+      return Number(h.toFixed(3));
+    }
+    case 'aegean-cliffside': {
+      // Terraced Cycladic villas & stepped cobalt dome heights
+      const h = clamp(0.52 + n * 0.26 + clusterBoost, 0.52, 0.98);
+      return Number(h.toFixed(3));
+    }
+    case 'solarpunk-citadel': {
+      // Precision solar arcology terraces boosted in dense interior clusters
+      const h = clamp(0.56 + n * 0.24 + clusterBoost, 0.52, 0.98);
+      return Number(h.toFixed(3));
+    }
     case 'metropolis': {
       // Dramatic skyscraper skyline: taller midtown clusters with crisp street variation
       const cluster = deterministicHash(Math.floor(row / 2), Math.floor(col / 2), 99);
@@ -398,20 +517,41 @@ export function generateVoxelQrMatrix(
   const centerHalf = Math.floor(centerZoneSize / 2);
   const centerIdx = Math.floor(size / 2);
 
+  const isCellCleared = (r: number, c: number): boolean =>
+    Boolean(
+      options.clearCenterForModel &&
+        Math.abs(r - centerIdx) <= centerHalf &&
+        Math.abs(c - centerIdx) <= centerHalf
+    );
+
+  const isCellDark = (r: number, c: number): boolean => {
+    if (r < 0 || r >= size || c < 0 || c >= size) return false;
+    if (isCellCleared(r, c)) return false;
+    return Boolean(qr.modules.get(r, c));
+  };
+
   const modules: VoxelModule[] = [];
 
   for (let row = 0; row < size; row++) {
     for (let col = 0; col < size; col++) {
-      if (
-        options.clearCenterForModel &&
-        Math.abs(row - centerIdx) <= centerHalf &&
-        Math.abs(col - centerIdx) <= centerHalf
-      ) {
+      if (isCellCleared(row, col)) {
         continue;
       }
 
       const isDark = Boolean(qr.modules.get(row, col));
-      const { isFinder, isFinderCenter } = classifyFinder(row, col, size);
+      const { isFinder, isFinderCenter, isFinderRing } = classifyFinder(row, col, size);
+
+      const neighbors: ModuleNeighbors = {
+        up: isCellDark(row - 1, col),
+        down: isCellDark(row + 1, col),
+        left: isCellDark(row, col - 1),
+        right: isCellDark(row, col + 1),
+      };
+      const neighborCount =
+        (neighbors.up ? 1 : 0) +
+        (neighbors.down ? 1 : 0) +
+        (neighbors.left ? 1 : 0) +
+        (neighbors.right ? 1 : 0);
 
       const worldX = col - half;
       const worldZ = row - half;
@@ -424,13 +564,26 @@ export function generateVoxelQrMatrix(
           worldZ,
           isDark: false,
           isFinder,
+          isFinderCenter,
+          isFinderRing,
+          neighbors,
+          neighborCount,
           height: baseTileHeight,
           color: theme.lightVoxelColor,
         });
         continue;
       }
 
-      const height = computeDarkModuleHeight(row, col, size, isFinder, theme, options);
+      const height = computeDarkModuleHeight(
+        row,
+        col,
+        size,
+        isFinder,
+        isFinderRing,
+        neighborCount,
+        theme,
+        options
+      );
       let color = theme.darkVoxelColor;
       if (isFinder) {
         color = isFinderCenter ? theme.finderCenterColor : theme.finderFrameColor;
@@ -443,6 +596,10 @@ export function generateVoxelQrMatrix(
         worldZ,
         isDark: true,
         isFinder,
+        isFinderCenter,
+        isFinderRing,
+        neighbors,
+        neighborCount,
         height,
         color,
       });
